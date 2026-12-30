@@ -31,7 +31,7 @@ Use a normalized route plus meaningful UI state to detect loops. Begin with 15 a
 
 **Comparisons** — A retest stores its comparison with its parent. Two separate full runs are compared on request, so neither report changes. The same rule covers both. Fail then pass is resolved, fail then fail is persistent, and pass then fail is new. Anything without a clear result in both runs, including a case one run lacks, is unverified and never resolved. Builds may differ, but the requested scope must not.
 
-**Ownership** — A challenge belongs to one session and one HTTPS origin on the standard port, and lasts 72 hours. Its token goes in an argus-verification meta tag in the head of the home page, a TXT record at _argus-challenge under the host, or /.well-known/argus-verification.txt. The API process makes the check. It resolves the host once, refuses the site unless every address is public, and connects to those same addresses while TLS proves the host name. Home page redirects are followed only within the origin, and file redirects never. Each check has a ten-second limit, a size limit and no cookies. A session can check once every five seconds and keep ten websites. A verification lasts as long as its session, at most seven days. It is not permission to run. Before external runs are enabled, starting one must require a current verification and apply its own address checks, because DNS and ownership can change.
+**Ownership** — A challenge belongs to one session and one HTTPS origin on the standard port, and lasts 72 hours. Its token goes in an argus-verification meta tag in the head of the home page, a TXT record at _argus-challenge under the host, or /.well-known/argus-verification.txt. The API process makes the check. It resolves the host once, refuses the site unless every address is public, and connects to those same addresses while TLS proves the host name. Home page redirects are followed only within the origin, and file redirects never. Each check has a ten-second limit, a size limit and no cookies. A session can check once every five seconds and keep ten websites. A verification lasts as long as its session, at most seven days. Runs apply their own address checks, because DNS can change.
 
 ## Records and invariants
 
@@ -52,10 +52,11 @@ POST /v1/session gives a browser a private demo session in an HttpOnly cookie. E
 | GET /v1/origins | This session's websites, with what to publish while a challenge is pending |
 | POST /v1/origins/{id}/verify | Check one method, meta, dns or file, and bind the origin. 409 says why the proof was not accepted, 429 asks to wait |
 | DELETE /v1/origins/{id} | Forget a website and its verification |
-| POST /v1/runs | Accept demo ID, and later a verified target, scope, profiles and optional repository ref. Return 202 and run ID. Deduplicate by idempotency key |
+| POST /v1/origins/{id}/runs | Test a verified website. Accepts page_targets and asset_hosts. 409 until it is verified. Otherwise like POST /v1/runs |
+| POST /v1/runs | Accept demo ID, and later scope, profiles and optional repository ref. Return 202 and run ID. Deduplicate by idempotency key |
 | GET /v1/runs | The 50 newest runs of this session with their verdicts |
 | GET /v1/runs/{id} | Current status, inventory counts, outcomes and verdict |
-| GET /v1/runs/{id}/comparison?earlier={id} | Changes since an earlier run. 409 unless both are completed full runs with the same page_targets |
+| GET /v1/runs/{id}/comparison?earlier={id} | Changes since an earlier run. 409 unless both are completed full runs with the same page_targets, and of the same website if either is one |
 | GET /v1/runs/{id}/events | SSE with sequence IDs, heartbeat and Last-Event-ID replay |
 | POST /v1/runs/{id}/cancel | Idempotently stop scheduling and close the runner |
 | GET /v1/runs/{id}/artifacts | Authorized manifest of reports, evidence and specs |
@@ -84,9 +85,9 @@ Use a GitHub App restricted to selected repositories with read-only contents and
 
 The worker treats that output as untrusted. It checks sizes, message kinds, file names and types, and accepts a report only when every file it names has arrived. A container that breaks these rules, ends early or exceeds its time is a runner error, never a result about the site. A page that took over the whole container could still falsify the result of its own run.
 
-**Networks** — A demo store runs inside the same container as the browser, which has no network at all. A website container joins a private network whose only other member is a gate container. The gate tunnels to port 443 of the one approved host, resolves the name for every connection, refuses it unless every address is public, and connects to exactly those addresses. The browser has no direct route, DNS or UDP. The gate sees names, not encrypted content, so a compromised browser could reach another site served from the same address.
+**Networks** — A demo store runs inside the same container as the browser, which has no network at all. A website container joins a private network whose only other member is a gate container. The gate tunnels to port 443 of the approved hosts, resolves the name for every connection, refuses it unless every address is public, and connects to exactly those addresses. The browser has no direct route, DNS or UDP. The gate sees names, not encrypted content, so a compromised browser could reach another site served from the same address.
 
-**Not enabled** — The API still accepts demo names only. Before it accepts a website, a run must require a current ownership verification, and there must be a policy for the site's own asset hosts, request pacing and stopping on request. The --no-container option runs demo stores in a browser on the host and cannot open a website.
+**Websites** — A run or retest needs a website that the same session has verified and not removed. The browser only reads. It follows links on the origin, opens closed menus and sends no form or other write, not even those a page makes by itself. The owner can name up to ten other hosts for images, styles, fonts, scripts and data. Those hosts get GET requests only, never page or frame loads, and the gate applies the same address checks to them. A refused request means a failure cannot be trusted, so the check is blocked, except for beacons, whose loss a page never sees. Page visits are at least a second apart. Checks are limited to loading and page width, and no Playwright specs are generated. The --no-container option runs demo stores in a browser on the host and cannot open a website.
 
 Enforce verified destinations at the network boundary, including redirects and subrequests. Reject private, loopback, metadata and link-local destinations for external runs. Validate resolved addresses at connection time. Separate built-in demos on a restricted network. Allow necessary public asset origins only by explicit scoped policy. Never forward verification headers across origins.
 

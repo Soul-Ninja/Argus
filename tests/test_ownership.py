@@ -10,6 +10,7 @@ from argus_worker import network
 from argus_worker.network import is_public
 from argus_worker.storage import MAX_ORIGINS_PER_SESSION
 from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
 
 from website import HOST, ORIGIN, serve
 
@@ -184,7 +185,7 @@ def allow_another_check(storage):
     change(storage, "update sessions set origin_checked_at = null")
 
 
-def test_a_site_is_verified_and_still_cannot_be_tested(client, storage, site):
+def test_a_site_is_verified(client, storage, site):
     origin = add(client)
     path = f"/v1/origins/{origin['id']}/verify"
     assert origin["status"] == "pending" and add(client) == origin
@@ -265,3 +266,40 @@ def test_limits(client, storage, site):
             checks.release()
     response = client.post("/v1/origins", json={"address": "http://127.0.0.1"})
     assert response.status_code == 422 and "https://" in response.json()["detail"]
+
+
+def test_only_a_verified_site_can_be_tested(client, storage):
+    origin = add(client)
+    path = f"/v1/origins/{origin['id']}/runs"
+    assert client.post(path, json={}).status_code == 409
+    change(storage, "update origins set verified_at = now(), method = 'dns'")
+    for hosts in (["127.0.0.1"], ["http://cdn.argus-check.com"], ["a.argus-check.com"] * 11):
+        assert client.post(path, json={"asset_hosts": hosts}).status_code == 422
+    owner = dict(client.cookies)
+    client.cookies.clear()
+    client.post("/v1/session")
+    assert client.post(path, json={}).status_code == 404
+    client.cookies.clear()
+    client.cookies.update(owner)
+
+    first, second = (client.post(path, json={"asset_hosts": ["CDN.argus-check.com"]}).json() for _ in range(2))
+    assert first["demo"] == ORIGIN
+    assert storage.get_run(first["id"])["asset_hosts"] == ["cdn.argus-check.com"]
+    case = {"case": {"key": "loads:/:desktop"}, "outcome": "fail"}
+    for run in (first, second):
+        with storage._transaction() as db:
+            db.execute("update runs set status = 'completed', finished_at = now(), report = %s where id = %s",
+                       [Jsonb({"cases": [case]}), run["id"]])
+    compare = f"/v1/runs/{second['id']}/comparison?earlier={first['id']}"
+    assert client.get(compare).json()[0]["change"] == "persistent"
+    change(storage, "update runs set demo = 'checkout' where created_at = (select min(created_at) from runs)")
+    assert client.get(compare).status_code == 409
+
+    with storage._transaction() as db:  # A finished run needs a whole report to be shown
+        db.execute("update runs set report = null where id = %s", [first["id"]])
+    retest = f"/v1/runs/{second['id']}/retest"
+    assert client.post(retest, json={"case_keys": ["loads:/:desktop"], "demo": "repaired"}).status_code == 422
+    child = client.post(retest, json={"case_keys": ["loads:/:desktop"]}).json()
+    assert child["demo"] == ORIGIN and storage.get_run(child["id"])["asset_hosts"] == ["cdn.argus-check.com"]
+    client.delete(f"/v1/origins/{origin['id']}")
+    assert client.post(retest, json={"case_keys": ["loads:/:desktop"]}).status_code == 409

@@ -287,6 +287,12 @@ def test_visitor_proves_a_website_is_theirs(serve, api_url, storage, browser, mo
         expect(page.get_by_text("Verified by meta tag")).to_be_visible()
         page.reload()
         expect(page.get_by_text("Verified by meta tag")).to_be_visible()
+        assert_fits_a_phone(page)
+        page.get_by_label("Other hosts it loads files from").fill("cdn.argus-check.com, fonts.gstatic.com")
+        page.get_by_role("button", name="Test this website").click()
+        expect(page.get_by_role("heading", name=website.ORIGIN)).to_be_visible()
+        expect(page.get_by_text("Waiting for a test worker")).to_be_visible()
+        page.goto(f"{url}/sites")
 
         with storage._transaction() as db:
             db.execute("update origins set verified_at = null, method = null, expires_at = now()")

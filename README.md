@@ -26,7 +26,7 @@ corepack pnpm --dir apps/web start
 
 The worker tests each site in a disposable container with no access to your files or network. Its first start builds the image and takes a few minutes. To test the demo stores without Docker, add `--no-container`.
 
-Then open http://127.0.0.1:3000. API documentation is at http://127.0.0.1:8000/docs. **Your websites** lets you prove that a site is yours, but Argus tests only the demo stores for now. When calling the API directly, start with `POST /v1/session`.
+Then open http://127.0.0.1:3000. API documentation is at http://127.0.0.1:8000/docs. To test your own site, open **Your websites**, prove that it is yours and choose **Test this website**. Argus only reads it and never submits forms. When calling the API directly, start with `POST /v1/session`.
 
 Each command-line run writes a report, screenshots and any generated tests under `artifacts/`.
 

@@ -8,6 +8,7 @@ export type RunEvent = { run_id: string; sequence: number; kind: string; timesta
 export type Change = Schemas["Change"];
 export type Artifact = Schemas["ArtifactView"];
 export type RunRequest = Schemas["RunRequest"];
+export type SiteRunRequest = Schemas["SiteRunRequest"];
 export type RetestRequest = Schemas["RetestRequest"];
 export type Origin = Schemas["OriginView"];
 export type OriginRequest = Schemas["OriginRequest"];
@@ -27,6 +28,11 @@ export function messageOf(error: unknown): string {
 
 export function isFinished(run: { status: string }): boolean {
   return run.status === "completed" || run.status === "failed";
+}
+
+/** A run's `demo` is a demo store's name or a website's origin. */
+export function isSite(run: { demo: string }): boolean {
+  return run.demo.startsWith("https://");
 }
 
 export function artifactUrl(runId: string, name: string): string {

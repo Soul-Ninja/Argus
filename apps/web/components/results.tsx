@@ -21,7 +21,7 @@ export function Results({ run }: { run: Run }) {
         <p>
           {run.completion_reason === "cancelled"
             ? "The run was cancelled before any testing started."
-            : "The run stopped before it could record anything. This says nothing about the store, so start another run."}
+            : "The run stopped before it could record anything. This says nothing about the site, so start another run."}
         </p>
       </section>
     );

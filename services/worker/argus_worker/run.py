@@ -59,10 +59,11 @@ def explore(
     planner: Planner | None = None,
     monitor: Monitor = Monitor(),
     proxy: str | None = None,
+    asset_hosts: Sequence[str] = (),
 ) -> Run:
     deadline = time.monotonic() + limits.seconds
     declared = tuple(dict.fromkeys([*(c.page for c in target.journeys), *target.scroll_budgets_ms]))
-    with Runner(base_url, reset, evidence_dir, proxy) as runner:
+    with Runner(base_url, reset, evidence_dir, proxy, asset_hosts) as runner:
         reset()
         inventory = discover(
             runner,
@@ -93,13 +94,15 @@ def retest(
     *,
     limits: Limits = Limits(),
     monitor: Monitor = Monitor(),
+    proxy: str | None = None,
+    asset_hosts: Sequence[str] = (),
 ) -> Run:
     """Run chosen cases again. The result never certifies the whole site."""
     pages = tuple(dict.fromkeys(c.page for c in cases))
     viewports = tuple(dict.fromkeys(c.viewport for c in cases))
     inventory = Inventory(pages={p: PageEntry(p, "retest", None, "selected") for p in pages})
     deadline = time.monotonic() + limits.seconds
-    with Runner(base_url, reset, evidence_dir) as runner:
+    with Runner(base_url, reset, evidence_dir, proxy, asset_hosts) as runner:
         return _test(
             runner, cases, Scope(pages, viewports), inventory, limits, deadline,
             [f"This retest covers only {len(cases)} selected case(s)"], monitor,

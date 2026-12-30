@@ -22,7 +22,7 @@ export function LiveRun({ run, events, connected }: { run: Run; events: RunEvent
   const latest = cases.find((c) => c.evidence.length > 0);
   const progress = {
     queued: "Waiting for a test worker to pick this up.",
-    discovering: pages.length ? `${count(pages.length, "page")} visited so far.` : "Opening the store.",
+    discovering: pages.length ? `${count(pages.length, "page")} visited so far.` : "Opening the site.",
     testing: `${cases.length} of ${count(planned, "check")} done.`,
     reporting: "Turning confirmed failures into tests you can download.",
   }[phase];
@@ -59,7 +59,7 @@ export function LiveRun({ run, events, connected }: { run: Run; events: RunEvent
           <h2>In the browser</h2>
           {latest ? (
             <figure>
-              <img src={artifactUrl(run.id, latest.evidence.at(-1)!)} alt={`The store during: ${describeCase(latest.case).check}`} />
+              <img src={artifactUrl(run.id, latest.evidence.at(-1)!)} alt={`The site during: ${describeCase(latest.case).check}`} />
               <figcaption>{describeCase(latest.case).check}, {describeCase(latest.case).where}</figcaption>
             </figure>
           ) : <p className="empty">The newest screenshot will show here.</p>}

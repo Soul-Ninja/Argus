@@ -72,6 +72,15 @@ class RunRequest(BaseModel):
     page_targets: int = Field(50, ge=1, le=50)
 
 
+class SiteRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    page_targets: int = Field(50, ge=1, le=50)
+    asset_hosts: list[Annotated[str, Field(max_length=500)]] = Field(
+        [], max_length=10, description="Other hosts the site loads images, styles, fonts, scripts or data from"
+    )
+
+
 class RetestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -148,7 +157,7 @@ class Summary(BaseModel):
 class RunState(BaseModel):
     id: UUID
     parent_id: UUID | None
-    demo: str
+    demo: str = Field(description="A demo store's name, or the origin of a website")
     page_targets: int
     status: str
     completion_reason: str | None
@@ -256,7 +265,7 @@ def list_origins(session: SessionDep, storage: StorageDep) -> list[OriginView]:
 
 @router.post("/origins/{origin_id}/verify")
 def verify_origin(body: VerifyRequest, origin: OriginDep, storage: StorageDep) -> OriginView:
-    """Look for the proof now. This does not allow runs against the website."""
+    """Look for the proof now. A verified website can be tested until this session ends."""
     if origin["verified_at"]:
         return origin_view(origin)
     if origin["expired"]:
@@ -282,6 +291,21 @@ def verify_origin(body: VerifyRequest, origin: OriginDep, storage: StorageDep) -
 @router.delete("/origins/{origin_id}", status_code=204)
 def remove_origin(origin: OriginDep, storage: StorageDep) -> None:
     storage.remove_origin(origin["id"])
+
+
+@router.post("/origins/{origin_id}/runs", status_code=202)
+def test_origin(
+    body: SiteRunRequest, origin: OriginDep, storage: StorageDep, idempotency_key: IdempotencyKey = None
+) -> RunView:
+    """Test a website that this session has verified."""
+    if not origin["verified_at"]:
+        raise HTTPException(409, "Verify this website before testing it")
+    try:
+        hosts = [ownership.normalize(host).removeprefix("https://") for host in body.asset_hosts]
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    return view(storage.create_run(
+        origin["session_id"], origin["origin"], body.page_targets, key=idempotency_key, asset_hosts=hosts))
 
 
 @router.post("/runs", status_code=202)
@@ -317,6 +341,11 @@ def retest_run(
     known = {case["case"]["key"] for case in run["report"]["cases"]}
     if unknown := sorted(set(body.case_keys) - known):
         raise HTTPException(422, f"Not cases of this run: {', '.join(unknown[:5])}")
+    if run["demo"].startswith("https://"):
+        if body.demo:
+            raise HTTPException(422, "A website can't be retested against a demo store")
+        if not any(o["origin"] == run["demo"] and o["verified_at"] for o in storage.list_origins(run["session_id"])):
+            raise HTTPException(409, "Verify this website again before testing it")
     child = storage.create_run(
         run["session_id"],
         body.demo or run["demo"],
@@ -324,6 +353,7 @@ def retest_run(
         key=idempotency_key,
         parent_id=run["id"],
         case_keys=list(dict.fromkeys(body.case_keys)),
+        asset_hosts=run["asset_hosts"],
     )
     return view(child)
 
@@ -338,6 +368,8 @@ def compare_runs(run: RunDep, storage: StorageDep, earlier: UUID) -> list[Change
         raise HTTPException(409, "Only completed runs can be compared")
     if run["parent_id"] or before["parent_id"]:
         raise HTTPException(409, "A retest covers only selected checks, so it can't be compared with other runs")
+    if run["demo"] != before["demo"] and any(r["demo"].startswith("https://") for r in (run, before)):
+        raise HTTPException(409, "A website can only be compared with its own runs")
     if run["page_targets"] != before["page_targets"]:
         raise HTTPException(409, "These runs were asked to cover different amounts of the store")
     if before["created_at"] >= run["created_at"]:

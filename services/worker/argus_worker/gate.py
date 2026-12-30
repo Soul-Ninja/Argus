@@ -1,7 +1,7 @@
 """The only way out for a browser that tests a real website.
 
 It runs in its own container between the browser's closed network and the internet. It opens
-connections to one approved host on port 443, and only to an address it has just checked. The
+connections to the approved hosts on port 443, and only to an address it has just checked. The
 browser's traffic stays encrypted end to end.
 """
 
@@ -27,9 +27,9 @@ class Gate(socketserver.ThreadingTCPServer):
     daemon_threads = True
     allow_reuse_address = os.name == "posix"
 
-    def __init__(self, address: tuple[str, int], host: str):
+    def __init__(self, address: tuple[str, int], hosts: list[str]):
         super().__init__(address, _Handler)
-        self.host = host
+        self.hosts = hosts
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self._lock, self._left = threading.Lock(), MAX_BYTES
 
@@ -62,9 +62,9 @@ class _Handler(socketserver.BaseRequestHandler):
                 return self._refuse("400 Bad Request")
         head, early = head.split(b"\r\n\r\n", 1)
         asked = re.fullmatch(r"CONNECT ([^\s:]+):(\d+) HTTP/1\.[01]", head.split(b"\r\n")[0].decode("latin-1"))
-        if early or not asked or asked[1].lower() != self.server.host or int(asked[2]) != TARGET_PORT:
+        if early or not asked or asked[1].lower() not in self.server.hosts or int(asked[2]) != TARGET_PORT:
             return self._refuse("403 Forbidden")
-        for address in network.public_addresses(self.server.host, 5)[:4]:
+        for address in network.public_addresses(asked[1].lower(), 5)[:4]:
             try:
                 upstream = socket.create_connection((address, TARGET_PORT), CONNECT_SECONDS)
                 break
@@ -98,7 +98,7 @@ class _Handler(socketserver.BaseRequestHandler):
 
 
 def main() -> None:
-    gate = Gate(("0.0.0.0", LISTEN_PORT), sys.argv[1])
+    gate = Gate(("0.0.0.0", LISTEN_PORT), sys.argv[1:])
     threading.Thread(target=gate.serve_forever, daemon=True).start()
     print("ready", flush=True)
     sys.stdin.read()  # Closes when the worker is gone

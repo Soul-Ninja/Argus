@@ -41,7 +41,7 @@ const ENDINGS: Record<string, string> = {
   limit_reached: "The run reached its limit, so some pages or checks were left out.",
   cancelled: "The run was cancelled. Results up to that point are kept.",
   worker_lost: "The test worker stopped partway. Checks that never ran are marked as blocked, not failed.",
-  runner_error: "The test runner had a problem of its own. This says nothing about the store.",
+  runner_error: "The test runner had a problem of its own. This says nothing about the site.",
 };
 
 export function endingOf(reason: string | null | undefined): string {

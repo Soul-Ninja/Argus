@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { call, type Change, type Run, type RunListItem } from "@/lib/api";
+import { call, isSite, type Change, type Run, type RunListItem } from "@/lib/api";
 import { count, demoName, describeCase, sentenceCase, when } from "@/lib/text";
 import { OutcomeLabel } from "./outcome";
 import { Problem } from "./problem";
@@ -43,6 +43,7 @@ export function CompareRuns({ run }: { run: Run }) {
         if (stopped) return;
         setRuns(all.filter((r) =>
           r.status === "completed" && !r.parent_id && r.page_targets === run.page_targets &&
+          (r.demo === run.demo || (!isSite(r) && !isSite(run))) &&
           Date.parse(r.created_at) < Date.parse(run.created_at)));
       },
       (problem) => !stopped && setError(problem),

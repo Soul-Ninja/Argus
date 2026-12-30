@@ -56,7 +56,7 @@ export interface paths {
         put?: never;
         /**
          * Verify Origin
-         * @description Look for the proof now. This does not allow runs against the website.
+         * @description Look for the proof now. A verified website can be tested until this session ends.
          */
         post: operations["verify_origin_v1_origins__origin_id__verify_post"];
         delete?: never;
@@ -77,6 +77,26 @@ export interface paths {
         post?: never;
         /** Remove Origin */
         delete: operations["remove_origin_v1_origins__origin_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/origins/{origin_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Origin
+         * @description Test a website that this session has verified.
+         */
+        post: operations["test_origin_v1_origins__origin_id__runs_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -377,7 +397,10 @@ export interface components {
             id: string;
             /** Parent Id */
             parent_id: string | null;
-            /** Demo */
+            /**
+             * Demo
+             * @description A demo store's name, or the origin of a website
+             */
             demo: string;
             /** Page Targets */
             page_targets: number;
@@ -423,7 +446,10 @@ export interface components {
             id: string;
             /** Parent Id */
             parent_id: string | null;
-            /** Demo */
+            /**
+             * Demo
+             * @description A demo store's name, or the origin of a website
+             */
             demo: string;
             /** Page Targets */
             page_targets: number;
@@ -443,6 +469,20 @@ export interface components {
             /** Finished At */
             finished_at: string | null;
             summary?: components["schemas"]["Summary"] | null;
+        };
+        /** SiteRunRequest */
+        SiteRunRequest: {
+            /**
+             * Page Targets
+             * @default 50
+             */
+            page_targets: number;
+            /**
+             * Asset Hosts
+             * @description Other hosts the site loads images, styles, fonts, scripts or data from
+             * @default []
+             */
+            asset_hosts: string[];
         };
         /** Summary */
         Summary: {
@@ -651,6 +691,45 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_origin_v1_origins__origin_id__runs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                origin_id: string;
+            };
+            cookie?: {
+                argus_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
+                };
             };
             /** @description Validation Error */
             422: {

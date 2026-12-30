@@ -195,7 +195,7 @@ section > p + button, section > p + .confirm { margin-top: 0.75rem; }
 h1 + p { margin-top: 0.5rem; }
 .home h1 + p, .run-head h1 + p { margin-top: 0; }
 .add-site { display: grid; grid-template-columns: minmax(0, 24rem) auto; justify-content: start; align-items: end; gap: 0.75rem; margin-top: 1.5rem; }
-.add-site .field input { width: 100%; font-weight: 400; font-size: 1rem; }
+.field input { width: 100%; font-weight: 400; font-size: 1rem; }
 .add-site .problem { grid-column: 1 / -1; }
 .sites { list-style: none; padding: 0; border-top: 1px solid var(--line); }
 .sites > li { padding: 1.25rem 0 1.5rem; border-bottom: 1px solid var(--line); }

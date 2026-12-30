@@ -1,12 +1,14 @@
 """Rules enforced outside the planner. A planner proposes; this module decides."""
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit
 
 TRACKING = re.compile(r"utm_\w+|gclid|fbclid|msclkid")
 TEMPLATE = re.compile(r":\w+|\{\w+\}|<\w+>|\[{1,2}(?:\.{3})?\w+\]{1,2}")
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+ASSETS = {"stylesheet", "script", "image", "font", "media", "fetch", "xhr"}  # Never pages or frames
 
 
 class PolicyError(Exception):
@@ -60,11 +62,16 @@ def is_template(page: str) -> bool:
     return any(TEMPLATE.fullmatch(part) for part in unquote(page.split("?")[0]).split("/"))
 
 
-def request_violation(url: str, method: str, base_url: str, writes: bool) -> str | None:
+def request_violation(
+    url: str, method: str, base_url: str, writes: bool, kind: str = "document", asset_hosts: Collection[str] = ()
+) -> str | None:
     """Why the browser may not send this request, or None."""
     if urlsplit(url).scheme in ("data", "blob", "about"):
         return None
     if origin(url) != origin(base_url):
+        scheme, host, port = origin(url)
+        if (scheme, port) == ("https", 443) and host in asset_hosts and kind in ASSETS and method in SAFE_METHODS:
+            return None
         return "outside the approved origin"
     if method not in SAFE_METHODS and not writes:
         return "writes are not approved"

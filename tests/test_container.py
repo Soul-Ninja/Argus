@@ -8,12 +8,14 @@ import threading
 import time
 
 import pytest
-from argus_worker import container, gate, job, network
+from argus_worker import container, gate, job, runner
 from argus_worker.container import ContainerError, _Inbox
 from argus_worker.monitor import Monitor
 from argus_worker.runner import Runner
 
-from website import HOST, serve
+from website import HOST, ORIGIN, serve
+
+CDN = "cdn.argus-check.com"
 
 PNG = b"\x89PNG\r\n\x1a\n"
 REPORT = {
@@ -107,6 +109,8 @@ def test_a_job_carries_nothing_private():
         "demo": "checkout", "page_targets": 4, "case_keys": ["k"],
         "parent": {"inventory": {"pages": [{"url": "/", "status": "loaded"}]}},
     }
+    site = {"demo": ORIGIN, "asset_hosts": [CDN], "page_targets": 4, "session_id": "s"}
+    assert job.describe(site, None) == {"origin": ORIGIN, "asset_hosts": [CDN], "page_targets": 4}
 
 
 # The gate, against a local website
@@ -124,7 +128,7 @@ def through_gate(monkeypatch):
             return connect((address[0], port), *rest)
 
         monkeypatch.setattr(gate.socket, "create_connection", redirect)
-        with gate.Gate(("127.0.0.1", 0), HOST) as server:
+        with gate.Gate(("127.0.0.1", 0), [HOST, CDN]) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
 
             def ask(text):
@@ -165,6 +169,32 @@ def test_the_gate_stops_after_its_data_limit(through_gate, monkeypatch):
     _site, server, _ask, _dialled = through_gate
     server._left = 10
     assert server.spend(10) and not server.spend(1)
+
+
+@pytest.mark.parametrize("hosts", [[CDN], []])
+def test_a_website_is_explored_and_retested_through_the_gate(through_gate, monkeypatch, tmp_path, hosts):
+    site, server, _ask, _dialled = through_gate
+    site.records[CDN, "A"] = ["127.0.0.1"]
+    site.page("/", f"""<meta name=viewport content="width=device-width"><a href="/about">About</a>
+        <img src="https://{CDN}/a.png"><img src="https://other.argus-check.com/b.png">
+        <script>fetch("/save", {{method: "POST"}}).catch(() => 0); navigator.sendBeacon("/beacon", "x")</script>""")
+    site.page("/about", '<meta name=viewport content="width=device-width"><div style="width: 3000px">wide</div>')
+    monkeypatch.setattr(runner, "SITE_PAUSE_SECONDS", 0)
+    for settings in runner.VIEWPORTS.values():  # The browser doesn't know the fixture's certificate authority
+        monkeypatch.setitem(settings, "ignore_https_errors", True)
+    plan = {"origin": ORIGIN, "asset_hosts": hosts, "page_targets": 50,
+            "proxy": f"http://127.0.0.1:{server.server_address[1]}"}
+    report = job.perform(plan, tmp_path, Monitor())
+    assert {p["url"]: p["status"] for p in report["inventory"]["pages"]} == {"/": "loaded", "/about": "loaded"}
+    outcomes = {c["case"]["key"]: c["outcome"] for c in report["cases"]}
+    failed = {key for key, outcome in outcomes.items() if outcome == "fail"}
+    assert failed == {"fits:/about:desktop", "fits:/about:mobile"}, outcomes
+    asked = {path for path, _ in site.requests}
+    assert ("/a.png" in asked) is bool(hosts) and not asked & {"/b.png", "/save", "/beacon"}
+
+    parent = {"inventory": report["inventory"]}
+    again = job.perform(plan | {"parent": parent, "case_keys": sorted(failed)}, tmp_path, Monitor())
+    assert [c["outcome"] for c in again["cases"]] == ["fail", "fail"]
 
 
 def test_only_https_sites_pass_the_gate(tmp_path):
@@ -281,7 +311,7 @@ def test_a_demo_container_is_sealed(image):
 def test_a_website_container_reaches_only_its_gate(image):
     with socket.create_server(("0.0.0.0", 0)) as listener:
         here = listener.getsockname()[1]
-        with container._way_out({"origin": "https://example.com"}) as (net, job_for_site):
+        with container._way_out({"origin": "https://example.com", "asset_hosts": []}) as (net, job_for_site):
             assert job_for_site["proxy"] == "http://gate:8080"
             gateway = container._docker("network", "inspect", net, "--format", "{{range .IPAM.Config}}{{.Gateway}}{{end}}")
             targets = [f"{gateway}/{here}", f"{gateway}/2375"] if gateway else []

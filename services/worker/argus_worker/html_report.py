@@ -54,7 +54,7 @@ def render(run: dict, report: dict, reason: str, folder: Path) -> str:
     score, results = report["score"], {c["case"]["key"]: c for c in report["cases"]}
     body = [
         tag("h1", f"Argus report: {score['verdict']}"),
-        tag("p", f"Demo store: {run['demo']}. Started {_time(run['created_at'])}. Run {run['id']}.", class_="soft"),
+        tag("p", f"Tested: {run['demo']}. Started {_time(run['created_at'])}. Run {run['id']}.", class_="soft"),
         tag("p", ENDINGS[reason]),
     ]
     if run["parent_id"]:

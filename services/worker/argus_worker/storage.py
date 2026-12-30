@@ -166,7 +166,9 @@ class Storage:
         key: str | None = None,
         parent_id: UUID | None = None,
         case_keys: list[str] | None = None,
+        asset_hosts: list[str] | None = None,
     ) -> dict:
+        asset_hosts = asset_hosts or []
         with self._transaction() as db:
             db.execute("select 1 from sessions where id = %s for update", [session_id])
             if key:
@@ -174,8 +176,8 @@ class Storage:
                     "select * from runs where session_id = %s and idempotency_key = %s", [session_id, key]
                 ).fetchone()
                 if run:
-                    if (run["demo"], run["page_targets"], run["parent_id"], run["case_keys"]) != (
-                        demo, page_targets, parent_id, case_keys
+                    if (run["demo"], run["page_targets"], run["parent_id"], run["case_keys"], run["asset_hosts"]) != (
+                        demo, page_targets, parent_id, case_keys, asset_hosts
                     ):
                         raise Conflict("This idempotency key was used for a different request")
                     return run
@@ -194,9 +196,9 @@ class Storage:
             if counts["queued"] >= MAX_QUEUED:
                 raise QuotaExceeded("The queue is full. Try again later")
             run = db.execute(
-                """insert into runs (session_id, demo, page_targets, idempotency_key, parent_id, case_keys)
-                   values (%s, %s, %s, %s, %s, %s) returning *""",
-                [session_id, demo, page_targets, key, parent_id, case_keys],
+                """insert into runs (session_id, demo, page_targets, idempotency_key, parent_id, case_keys, asset_hosts)
+                   values (%s, %s, %s, %s, %s, %s, %s) returning *""",
+                [session_id, demo, page_targets, key, parent_id, case_keys, asset_hosts],
             ).fetchone()
             _append(db, run["id"], "run.queued", {})
             return run

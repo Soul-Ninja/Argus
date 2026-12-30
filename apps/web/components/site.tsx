@@ -1,7 +1,8 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { call, post, type Origin, type OriginRequest, type VerifyRequest } from "@/lib/api";
+import { call, post, type Origin, type OriginRequest, type Run, type SiteRunRequest, type VerifyRequest } from "@/lib/api";
 import { when } from "@/lib/text";
 import { Problem } from "./problem";
 
@@ -75,9 +76,42 @@ export function Site({ site, onChange, onRemoved }: { site: Origin; onChange: (s
           <button className="primary" onClick={check} disabled={!!busy}>{busy === "check" ? "Checking…" : "Check now"}</button>
         </div>
       )}
+      {site.status === "verified" && <TestSite site={site} />}
       {site.status === "expired" && <button onClick={renew} disabled={!!busy}>{busy === "renew" ? "Getting…" : "Get new instructions"}</button>}
       {!site.proof && <Problem error={error} />}
     </li>
+  );
+}
+
+function TestSite({ site }: { site: Origin }) {
+  const router = useRouter();
+  const [hosts, setHosts] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+
+  async function start(event: React.SubmitEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    try {
+      const body = { page_targets: 50, asset_hosts: hosts.split(/[\s,]+/).filter(Boolean) } satisfies SiteRunRequest;
+      router.push(`/runs/${(await post<Run>(`/v1/origins/${site.id}/runs`, body)).id}`);
+    } catch (problem) {
+      setError(problem);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="proof" onSubmit={start}>
+      <label className="field">
+        Other hosts it loads files from (optional)
+        <input type="text" autoCapitalize="none" spellCheck={false} placeholder="cdn.example.com, fonts.gstatic.com" value={hosts} onChange={(e) => setHosts(e.target.value)} />
+        <small>Files from any other host are blocked. If a result says one was refused, add its host here.</small>
+      </label>
+      <Problem error={error} />
+      <button className="primary" disabled={busy}>{busy ? "Starting…" : "Test this website"}</button>
+    </form>
   );
 }
 

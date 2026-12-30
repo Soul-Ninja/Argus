@@ -32,12 +32,12 @@ DEMO_STORE = Target(
 )
 
 
-def select_cases(report: dict, keys: list[str]) -> list[Case]:
+def select_cases(report: dict, keys: list[str], target: Target = DEMO_STORE) -> list[Case]:
     """Rebuild chosen cases from the parent's inventory, so their meaning cannot drift."""
     pages = report["inventory"]["pages"]
     loaded = [p["url"] for p in pages if p["status"] == "loaded"]
     unreachable = [p["url"] for p in pages if p["status"] == "unreachable"]
     # A retest records its pages as selected, and its own cases can be retested in turn.
     loaded += [p["url"] for p in pages if p["status"] == "selected"]
-    known = {c.key: c for c in plan_cases(DEMO_STORE, loaded, unreachable)}
+    known = {c.key: c for c in plan_cases(target, loaded, unreachable)}
     return [known[key] for key in keys]

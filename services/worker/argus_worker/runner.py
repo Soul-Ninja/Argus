@@ -8,7 +8,7 @@ import hashlib
 import re
 import statistics
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -40,6 +40,7 @@ VIEWPORTS = {
 ACTION_TIMEOUT_MS = 5000
 ALERT_TIMEOUT_MS = 500
 PROBE_TIMEOUT_MS = 10000
+SITE_PAUSE_SECONDS = 1  # Between page visits to a real website
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 QUERY = re.compile(r"(https?://[^\s?#]+)[?#]\S*")
 
@@ -96,12 +97,13 @@ def file_stem(key: str) -> str:
 class Runner:
     """Owns one browser. Every attempt gets a fresh context, and a crashed browser is replaced."""
 
-    def __init__(self, base_url: str, reset: Callable[[], None], evidence_dir: Path, proxy: str | None = None):
+    def __init__(self, base_url: str, reset: Callable[[], None], evidence_dir: Path,
+                 proxy: str | None = None, asset_hosts: Sequence[str] = ()):
         if proxy is None and urlsplit(base_url).hostname != "127.0.0.1":
             raise ValueError("Only loopback fixtures can be tested without the network gate")
         if proxy and not base_url.startswith("https://"):
             raise ValueError("Only HTTPS websites can be tested through the network gate")
-        self._proxy = proxy
+        self._proxy, self._asset_hosts = proxy, asset_hosts
         self.base_url = base_url
         self.reset = reset
         self.evidence_dir = evidence_dir
@@ -134,14 +136,17 @@ class Runner:
 
     def new_context(self, viewport: str, *, writes: bool) -> tuple[BrowserContext, list[str]]:
         """Returns the context and a live list of requests that policy refused."""
+        if self._proxy:
+            time.sleep(SITE_PAUSE_SECONDS)
         context = self._start_browser().new_context(
             **VIEWPORTS[viewport], service_workers="block", accept_downloads=False
         )
         blocked: list[str] = []
 
         def note(request) -> str | None:
-            reason = request_violation(request.url, request.method, self.base_url, writes)
-            if reason:
+            kind = request.resource_type
+            reason = request_violation(request.url, request.method, self.base_url, writes, kind, self._asset_hosts)
+            if reason and kind != "ping":  # A page never sees whether its beacon arrived, so results still count
                 url = urlsplit(request.url)
                 blocked.append(f"{request.method} {url.hostname}{url.path} ({reason})")
             return reason

@@ -71,7 +71,7 @@ Add persistence, leases, SSE, dashboard, reports, cancellation and targeted rete
 
 **Exit** — A fresh visitor can launch a demo, refresh mid-run, inspect evidence, download results and retest. A second session cannot read the first run.
 
-**Status** — The API, job queue, leases, live events, cancellation, partial JSON and HTML reports, retesting, comparisons between runs of equal scope, early evidence deletion and the dashboard work for the demos, and the exit criterion is met for them. Ownership of a website can be verified by meta tag, DNS record or file. Every run happens in a disposable container, and a website could be reached only through a gate that checks each address. The API still accepts demo names only. Allowing a verified website is the next step, with the conditions listed under Isolation in the architecture.
+**Status** — The API, job queue, leases, live events, cancellation, partial JSON and HTML reports, retesting, comparisons between runs of equal scope, early evidence deletion and the dashboard work for the demos, and the exit criterion is met for them. Ownership of a website can be verified by meta tag, DNS record or file. Every run happens in a disposable container. A verified website can be tested through a gate that checks each address, under the limits listed as Websites in the architecture. Milestone 4 is next.
 
 DATABASE_URL and ARTIFACT_ROOT override the development defaults. ARGUS_API_URL tells the dashboard server where the API is, by default http://127.0.0.1:8000. API tests start their own temporary PostgreSQL and need its programs installed. Set ARGUS_TEST_SERVER to the URL of a running server to use a temporary database there instead, which is quicker.
 

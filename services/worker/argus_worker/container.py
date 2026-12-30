@@ -134,12 +134,12 @@ def _way_out(job: dict) -> Iterator[tuple[str, dict]]:
     if "origin" not in job:
         yield "none", job
         return
-    host = job["origin"].removeprefix("https://")
+    hosts = [job["origin"].removeprefix("https://"), *job["asset_hosts"]]
     network = f"argus-{uuid4().hex}"
     _docker("network", "create", "--internal", "--label=argus=run",
             "--opt=com.docker.network.bridge.gateway_mode_ipv4=isolated", network)
     try:
-        gate = _start(f"{network}-gate", "bridge", "argus_worker.gate", host)
+        gate = _start(f"{network}-gate", "bridge", "argus_worker.gate", *hosts)
         try:
             if gate.stdout.readline().strip() != b"ready":
                 raise ContainerError(f"The network gate did not start: {gate.stderr.read(2000)!r}")

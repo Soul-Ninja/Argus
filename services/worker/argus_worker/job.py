@@ -7,14 +7,18 @@ from .cases import select_cases
 from .demo import run_demo
 from .monitor import Monitor
 from .planner import Target
-from .run import Limits, explore
+from .run import Limits, explore, retest
 
 REPAIRED = "repaired"
 
 
 def describe(run: dict, parent: dict | None) -> dict:
     """What a runner needs to know about a stored run. It never sees sessions, leases or URLs."""
-    job = {"demo": run["demo"], "page_targets": run["page_targets"]}
+    job = {"page_targets": run["page_targets"]}
+    if run["demo"].startswith("https://"):
+        job |= {"origin": run["demo"], "asset_hosts": run["asset_hosts"]}
+    else:
+        job |= {"demo": run["demo"]}
     if parent:
         pages = [{"url": p["url"], "status": p["status"]} for p in parent["report"]["inventory"]["pages"]]
         job |= {"parent": {"inventory": {"pages": pages}}, "case_keys": run["case_keys"]}
@@ -25,7 +29,12 @@ def perform(job: dict, folder: Path, monitor: Monitor) -> dict:
     limits = Limits(page_targets=job["page_targets"])
     if "origin" in job:
         # A website has no declared journeys and no reset, so it is only read.
-        run = explore(job["origin"], lambda: None, Target(), folder, limits=limits, monitor=monitor, proxy=job["proxy"])
+        options = {"limits": limits, "monitor": monitor, "proxy": job.get("proxy"), "asset_hosts": job["asset_hosts"]}
+        if "parent" in job:
+            cases = select_cases(job["parent"], job["case_keys"], Target())
+            run = retest(job["origin"], lambda: None, cases, folder, **options)
+        else:
+            run = explore(job["origin"], lambda: None, Target(), folder, **options)
         return run.as_dict() | {"specs": []}
     run, specs = run_demo(
         None if job["demo"] == REPAIRED else job["demo"],

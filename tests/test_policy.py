@@ -40,6 +40,16 @@ def test_requests_stay_on_the_origin_and_read_only():
     assert "origin" in request_violation("http://169.254.169.254/", "GET", BASE, True)
 
 
+@pytest.mark.parametrize("url, method, kind, allowed", [
+    ("https://cdn.x.com/a.png", "GET", "image", True), ("https://cdn.x.com/api", "GET", "fetch", True),
+    ("https://cdn.x.com/api", "POST", "fetch", False), ("https://cdn.x.com/", "GET", "document", False),
+    ("http://cdn.x.com/a.png", "GET", "image", False), ("https://cdn.x.com:8443/a.png", "GET", "image", False),
+    ("https://x.com/a.png", "GET", "image", False), ("https://a.cdn.x.com/a.png", "GET", "image", False),
+])
+def test_asset_hosts_serve_files_only(url, method, kind, allowed):
+    assert (request_violation(url, method, "https://shop.x.com", True, kind, ["cdn.x.com"]) is None) is allowed
+
+
 def test_only_current_closed_disclosures_can_be_pressed():
     menu, delete, opened = (
         Control("4.0", 0, "Menu", False), Control("4.1", 1, "Delete account", None), Control("4.2", 2, "Help", True))
