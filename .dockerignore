@@ -1,0 +1,12 @@
+# Only what the runner image needs is ever sent to Docker.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/web/package.json
+!pyproject.toml
+!uv.lock
+!services/worker/argus_worker
+!services/worker/spec_runner
+!fixtures/demo_store
+**/__pycache__

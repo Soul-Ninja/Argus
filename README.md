@@ -14,7 +14,7 @@ uv run argus-demo --fault checkout
 uv run argus-demo
 ~~~
 
-The first run fails and is release blocked. The second passes every case but stays Incomplete, because accessibility checks do not exist yet. Other faults are `catalog`, `overflow` and `shipping`. To use the dashboard instead, install PostgreSQL 16 or later and start each part, giving the worker, API and dashboard their own terminals. The first command starts a private database in `.data/` and does not touch an installed server.
+The first run fails and is release blocked. The second passes every case but stays Incomplete, because accessibility checks do not exist yet. Other faults are `catalog`, `overflow` and `shipping`. To use the dashboard instead, install PostgreSQL 16 or later and Docker, then start each part, giving the worker, API and dashboard their own terminals. The first command starts a private database in `.data/` and does not touch an installed server.
 
 ~~~bash
 uv run argus-db start
@@ -23,6 +23,8 @@ uv run fastapi run --host 127.0.0.1
 corepack pnpm --dir apps/web build
 corepack pnpm --dir apps/web start
 ~~~
+
+The worker tests each site in a disposable container with no access to your files or network. Its first start builds the image and takes a few minutes. To test the demo stores without Docker, add `--no-container`.
 
 Then open http://127.0.0.1:3000. API documentation is at http://127.0.0.1:8000/docs. **Your websites** lets you prove that a site is yours, but Argus tests only the demo stores for now. When calling the API directly, start with `POST /v1/session`.
 

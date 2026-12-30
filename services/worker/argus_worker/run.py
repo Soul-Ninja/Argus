@@ -58,10 +58,11 @@ def explore(
     limits: Limits = Limits(),
     planner: Planner | None = None,
     monitor: Monitor = Monitor(),
+    proxy: str | None = None,
 ) -> Run:
     deadline = time.monotonic() + limits.seconds
     declared = tuple(dict.fromkeys([*(c.page for c in target.journeys), *target.scroll_budgets_ms]))
-    with Runner(base_url, reset, evidence_dir) as runner:
+    with Runner(base_url, reset, evidence_dir, proxy) as runner:
         reset()
         inventory = discover(
             runner,

@@ -1,5 +1,6 @@
 """The worker process. It claims queued runs, executes them and cleans up after lost workers."""
 
+import argparse
 import json
 import logging
 import os
@@ -7,23 +8,19 @@ import shutil
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import asdict
 from pathlib import Path
 from uuid import UUID
 
-from .cases import DEMO_STORE
-from .demo import run_demo
+from . import container, job
 from .devdb import DATA, database_url
 from .html_report import render
 from .monitor import Monitor
-from .planner import plan_cases
-from .records import Case, Outcome
-from .run import Limits
+from .records import Outcome
 from .storage import LostLease, Storage
 
-REPAIRED = "repaired"
 CANCELLED = "The run was cancelled"
 log = logging.getLogger("argus.worker")
+Perform = Callable[[dict, Path, Monitor], dict]
 
 
 def artifact_root() -> Path:
@@ -74,8 +71,8 @@ class LeaseMonitor(Monitor):
         return CANCELLED if self._cancelled else None
 
 
-def work_once(storage: Storage, root: Path) -> bool:
-    """Handle one run. Returns whether there was anything to do."""
+def work_once(storage: Storage, root: Path, perform: Perform = job.perform) -> bool:
+    """Handle one run, done by `perform`. Returns whether there was anything to do."""
     if lost := storage.take_expired():
         log.warning("Reporting run %s after its worker stopped", lost["id"])
         _publish(storage, lost, root / str(lost["id"]), lost["report"], "worker_lost")
@@ -88,7 +85,7 @@ def work_once(storage: Storage, root: Path) -> bool:
     try:
         try:
             with LeaseMonitor(storage, run, folder) as monitor:
-                report, reason = _execute(storage, run, folder, monitor)
+                report, reason = _execute(storage, run, folder, monitor, perform)
         except LostLease:
             raise
         except Exception:
@@ -100,20 +97,14 @@ def work_once(storage: Storage, root: Path) -> bool:
     return True
 
 
-def _execute(storage: Storage, run: dict, folder: Path, monitor: Monitor) -> tuple[dict, str]:
+def _execute(
+    storage: Storage, run: dict, folder: Path, monitor: Monitor, perform: Perform
+) -> tuple[dict, str]:
     parent = storage.get_run(run["parent_id"]) if run["parent_id"] else None
-    limits = Limits(page_targets=run["page_targets"])
-    result, specs = run_demo(
-        None if run["demo"] == REPAIRED else run["demo"],
-        folder,
-        limits=limits,
-        monitor=monitor,
-        cases=select_cases(parent["report"], run["case_keys"]) if parent else None,
-    )
-    report = result.as_dict() | {"specs": [asdict(s) for s in specs]}
+    report = perform(job.describe(run, parent), folder, monitor)
     if parent:
         report["comparison"] = compare(parent["report"], report)
-    interrupted = result.interrupted or ""
+    interrupted = report["interrupted"] or ""
     if CANCELLED in interrupted:
         return report, "cancelled"
     return report, "limit_reached" if "limit was reached" in interrupted else "finished"
@@ -130,17 +121,6 @@ def _publish(storage: Storage, run: dict, folder: Path, report: dict | None, rea
             log.exception("No HTML report for run %s", run["id"])  # A copy must not cost the result
         storage.add_artifacts(run["id"], run["lease_token"], folder)
     storage.finish(run["id"], run["lease_token"], report, reason)
-
-
-def select_cases(report: dict, keys: list[str]) -> list[Case]:
-    """Rebuild chosen cases from the parent's inventory, so their meaning cannot drift."""
-    pages = report["inventory"]["pages"]
-    loaded = [p["url"] for p in pages if p["status"] == "loaded"]
-    unreachable = [p["url"] for p in pages if p["status"] == "unreachable"]
-    # A retest records its pages as selected, and its own cases can be retested in turn.
-    loaded += [p["url"] for p in pages if p["status"] == "selected"]
-    known = {c.key: c for c in plan_cases(DEMO_STORE, loaded, unreachable)}
-    return [known[key] for key in keys]
 
 
 def compare(before: dict, after: dict, *, include_missing: bool = False) -> list[dict]:
@@ -186,7 +166,18 @@ def purge(storage: Storage, root: Path) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Run queued tests")
+    parser.add_argument("--no-container", action="store_true",
+                        help="open the demo stores in a browser on this computer instead of an isolated container")
+    on_host = parser.parse_args().no_container
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if on_host:
+        log.warning("Running without isolation. Only the built-in demo stores can be tested this way")
+    else:
+        try:
+            container.ensure_image()
+        except container.ContainerError as error:
+            raise SystemExit(f"{error}\nTo test the demo stores without Docker, use --no-container") from None
     root, next_purge = artifact_root(), 0.0
     with Storage(database_url(), max_size=3) as storage:
         log.info("Waiting for runs")
@@ -195,7 +186,7 @@ def main() -> None:
                 if time.monotonic() > next_purge:
                     purge(storage, root)
                     next_purge = time.monotonic() + 3600
-                if not work_once(storage, root):
+                if not work_once(storage, root, job.perform if on_host else container.perform):
                     time.sleep(0.5)
         except KeyboardInterrupt:
             log.info("Stopped")

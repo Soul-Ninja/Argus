@@ -6,7 +6,8 @@ from uuid import uuid4
 
 import pytest
 from argus_api.main import app
-from argus_worker.jobs import compare, delete_evidence, purge, select_cases, work_once
+from argus_worker.cases import select_cases
+from argus_worker.jobs import compare, delete_evidence, purge, work_once
 from argus_worker.storage import MAX_ACTIVE_PER_SESSION, MIGRATIONS, LostLease, Storage
 from fastapi.testclient import TestClient
 

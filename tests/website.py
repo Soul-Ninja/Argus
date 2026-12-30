@@ -11,6 +11,7 @@ import dns.resolver
 import dns.rrset
 import trustme
 from argus_api import ownership
+from argus_worker import network
 
 HOST = "shop.argus-check.com"
 ORIGIN = f"https://{HOST}"
@@ -22,6 +23,7 @@ class Website:
         self.records = {(HOST, "A"): ["127.0.0.1"]}
         self.requests: list[tuple[str, dict[str, str]]] = []
         self.drip = False  # Send one byte at a time, forever
+        self.port = 0
 
     def page(self, path: str, body: str, status: int = 200, **headers: str) -> None:
         self.pages[path] = (status, {"Content-Type": "text/html"} | headers, body.encode())
@@ -54,6 +56,7 @@ def serve(monkeypatch, certificate_for: str = HOST):
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     authority.issue_cert(certificate_for).configure_cert(tls)
     web.socket = tls.wrap_socket(web.socket, server_side=True, do_handshake_on_connect=False)
+    site.port = web.server_port
     names = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     names.bind(("127.0.0.1", 0))
     names.settimeout(0.2)
@@ -82,12 +85,12 @@ def serve(monkeypatch, certificate_for: str = HOST):
         authority.configure_trust(context)
         return context
 
-    really_public = ownership.is_public
+    really_public = network.is_public
     monkeypatch.setattr(ownership, "PORT", web.server_port)
-    monkeypatch.setattr(ownership, "resolver", resolver)
+    monkeypatch.setattr(network, "resolver", resolver)
     monkeypatch.setattr(ownership, "tls_context", tls_context)
     # Only the fixture's own address is excused. Every other private address is still refused.
-    monkeypatch.setattr(ownership, "is_public", lambda a: a == "127.0.0.1" or really_public(a))
+    monkeypatch.setattr(network, "is_public", lambda a: a == "127.0.0.1" or really_public(a))
     threads = [threading.Thread(target=t, daemon=True) for t in (web.serve_forever, answer)]
     for thread in threads:
         thread.start()

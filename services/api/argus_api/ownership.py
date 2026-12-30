@@ -5,7 +5,6 @@ between. A check sends no cookies or credentials, never leaves the origin and ha
 """
 
 import http.client
-import ipaddress
 import re
 import socket
 import ssl
@@ -19,6 +18,7 @@ import certifi
 import dns.exception
 import dns.resolver
 import idna
+from argus_worker import network
 
 Method = Literal["meta", "dns", "file"]
 META_NAME = "argus-verification"
@@ -30,9 +30,6 @@ MAX_PAGE = 512 * 1024
 MAX_FILE = 1024
 MAX_REDIRECTS = 3
 LOCAL_SUFFIXES = ("localhost", "local", "internal", "test", "invalid", "example", "onion", "home.arpa")
-# Ranges that can carry a private IPv4 address inside a public-looking IPv6 one.
-TUNNELS = [ipaddress.ip_network(n) for n in ("2001::/23", "2002::/16")]
-GLOBAL_IPV6 = ipaddress.ip_network("2000::/3")
 HEAD_TAGS = {"html", "head", "meta", "title", "link", "script", "style", "base", "noscript", "template"}
 OPAQUE_TAGS = {"title", "script", "style", "noscript", "template"}
 
@@ -69,17 +66,6 @@ def normalize(address: str) -> str:
     if host.endswith(tuple(f".{suffix}" for suffix in LOCAL_SUFFIXES)):
         raise ValueError("Enter a public domain name, not an IP address or a local name")
     return f"https://{host}"
-
-
-def is_public(address: str) -> bool:
-    ip = ipaddress.ip_address(address)
-    if not ip.is_global or ip.is_multicast:
-        return False
-    return ip.version == 4 or (ip in GLOBAL_IPV6 and not any(ip in tunnel for tunnel in TUNNELS))
-
-
-def resolver() -> dns.resolver.Resolver:
-    return dns.resolver.Resolver()
 
 
 def tls_context() -> ssl.SSLContext:
@@ -122,22 +108,16 @@ def _left(deadline: float) -> float:
 
 
 def _public_addresses(host: str, deadline: float) -> list[str]:
-    addresses: list[str] = []
-    for kind in ("A", "AAAA"):
-        try:
-            answer = resolver().resolve(f"{host}.", kind, lifetime=min(5, _left(deadline)), search=False)
-            addresses += [record.address for record in answer]
-        except dns.exception.DNSException:
-            continue
+    addresses = network.public_addresses(host, min(4, _left(deadline)))
     # One message for both, so a check can't be used to learn which internal names exist.
-    if not addresses or not all(is_public(address) for address in addresses):
+    if not addresses:
         raise NotVerified("No public website was found at this address")
     return addresses
 
 
 def _txt(name: str, deadline: float) -> list[str]:
     try:
-        answer = resolver().resolve(f"{name}.", "TXT", lifetime=min(5, _left(deadline)), search=False)
+        answer = network.resolver().resolve(f"{name}.", "TXT", lifetime=min(5, _left(deadline)), search=False)
     except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
         return []
     except dns.exception.DNSException:

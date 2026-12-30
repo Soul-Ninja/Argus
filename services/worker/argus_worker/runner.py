@@ -1,7 +1,7 @@
 """Run cases in a real browser and record what happened.
 
-Only loopback targets are accepted. External targets need the ownership and network
-controls in docs/ARCHITECTURE.md first.
+A loopback fixture is opened directly. A website is opened only through the network gate,
+which exists only inside the containers described in docs/ARCHITECTURE.md.
 """
 
 import hashlib
@@ -96,9 +96,12 @@ def file_stem(key: str) -> str:
 class Runner:
     """Owns one browser. Every attempt gets a fresh context, and a crashed browser is replaced."""
 
-    def __init__(self, base_url: str, reset: Callable[[], None], evidence_dir: Path):
-        if urlsplit(base_url).hostname != "127.0.0.1":
-            raise ValueError("Only loopback fixtures can be tested")
+    def __init__(self, base_url: str, reset: Callable[[], None], evidence_dir: Path, proxy: str | None = None):
+        if proxy is None and urlsplit(base_url).hostname != "127.0.0.1":
+            raise ValueError("Only loopback fixtures can be tested without the network gate")
+        if proxy and not base_url.startswith("https://"):
+            raise ValueError("Only HTTPS websites can be tested through the network gate")
+        self._proxy = proxy
         self.base_url = base_url
         self.reset = reset
         self.evidence_dir = evidence_dir
@@ -119,10 +122,13 @@ class Runner:
 
     def _start_browser(self):
         if self._browser is None or not self._browser.is_connected():
+            reachable = urlsplit(self._proxy or self.base_url).hostname
             self._browser = self._playwright.chromium.launch(
                 chromium_sandbox=True,
                 # Also covers redirects, which request interception does not see.
-                args=["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
+                args=[f"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE {reachable}"],
+                # Without the bypass rule Chromium would open loopback addresses directly.
+                proxy={"server": self._proxy, "bypass": "<-loopback>"} if self._proxy else None,
             )
         return self._browser
 
@@ -157,7 +163,9 @@ class Runner:
             self._stop_browser()
 
     def sitemap(self) -> list[str]:
-        request = self._playwright.request.new_context()
+        request = self._playwright.request.new_context(
+            proxy={"server": self._proxy} if self._proxy else None
+        )
         try:
             response = request.get(f"{self.base_url}/sitemap.xml", max_redirects=0, timeout=ACTION_TIMEOUT_MS)
             return re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", response.text()) if response.ok else []

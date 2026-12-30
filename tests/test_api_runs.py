@@ -4,9 +4,11 @@ import hashlib
 import json
 import subprocess
 import sys
+import time
 
 import httpx2
 import pytest
+from argus_worker import container
 from argus_worker.jobs import work_once
 
 
@@ -90,7 +92,7 @@ def test_cancel_keeps_partial_results(client, worker):
 
 def test_killed_worker_leaves_a_partial_report(client, storage, tmp_path):
     run = new_run(client, "repaired")
-    process = subprocess.Popen([sys.executable, "-m", "argus_worker.jobs"], stderr=subprocess.DEVNULL)
+    process = subprocess.Popen([sys.executable, "-m", "argus_worker.jobs", "--no-container"], stderr=subprocess.DEVNULL)
     try:
         for event in follow(client, run):
             if event["kind"] == "case.finished":
@@ -108,3 +110,34 @@ def test_killed_worker_leaves_a_partial_report(client, storage, tmp_path):
     assert outcomes["pass"] >= 1 and outcomes["error"] == 1 and outcomes["blocked"] >= 1
     assert body["summary"]["verdict"] == "Incomplete" and body["summary"]["findings"] == []
     assert "The test worker stopped partway" in html_report(client, run)
+
+
+def test_a_contained_worker_reports_and_leaves_no_container(client, storage, tmp_path):
+    """The default worker, through the real queue. Killing it must also end its container."""
+    try:
+        container.ensure_image()
+    except container.ContainerError:
+        pytest.skip("Docker is not running")
+
+    def start():
+        return subprocess.Popen([sys.executable, "-m", "argus_worker.jobs"], stderr=subprocess.DEVNULL)
+
+    def containers():
+        return container._docker("ps", "--all", "--quiet", "--filter", "label=argus=run")
+
+    run = new_run(client, "checkout")
+    process = start()
+    try:
+        assert list(follow(client, run))[-1]["payload"]["verdict"] == "Release blocked"
+        names = {a["name"] for a in client.get(f"/v1/runs/{run}/artifacts").json()}
+        assert {"report.json", "report.html"} <= names and sum(n.startswith("specs/") for n in names) == 2
+        second = new_run(client, "repaired")
+        next(e for e in follow(client, second) if e["kind"] == "case.finished")
+        assert containers()
+    finally:
+        process.kill()
+        process.wait()
+    deadline = time.monotonic() + 20
+    while containers() and time.monotonic() < deadline:
+        time.sleep(0.5)
+    assert containers() == ""

@@ -1,6 +1,6 @@
 """What the owner of the demo store declares. Expectations come from its fixture contract."""
 
-from .planner import Target
+from .planner import Target, plan_cases
 from .records import Case, Category, Click, Fill, Goto, Severity, Visible
 
 
@@ -30,3 +30,14 @@ DEMO_STORE = Target(
     journeys=(CHECKOUT, checkout("mobile")),
     scroll_budgets_ms={"/catalog": 300},
 )
+
+
+def select_cases(report: dict, keys: list[str]) -> list[Case]:
+    """Rebuild chosen cases from the parent's inventory, so their meaning cannot drift."""
+    pages = report["inventory"]["pages"]
+    loaded = [p["url"] for p in pages if p["status"] == "loaded"]
+    unreachable = [p["url"] for p in pages if p["status"] == "unreachable"]
+    # A retest records its pages as selected, and its own cases can be retested in turn.
+    loaded += [p["url"] for p in pages if p["status"] == "selected"]
+    known = {c.key: c for c in plan_cases(DEMO_STORE, loaded, unreachable)}
+    return [known[key] for key in keys]

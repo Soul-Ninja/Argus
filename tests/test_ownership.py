@@ -5,7 +5,9 @@ import time
 import pytest
 from argus_api import ownership
 from argus_api.main import app, checks
-from argus_api.ownership import FILE_PATH, NotVerified, is_public, normalize, verify
+from argus_api.ownership import FILE_PATH, NotVerified, normalize, verify
+from argus_worker import network
+from argus_worker.network import is_public
 from argus_worker.storage import MAX_ORIGINS_PER_SESSION
 from fastapi.testclient import TestClient
 
@@ -126,7 +128,7 @@ def test_private_destinations_are_never_contacted(site, addresses, method):
 def test_the_checked_address_is_the_one_used(site):
     """A name that changes its answer between check and use gains nothing, because it is asked once."""
     site.page("/", TAG)
-    asked, real = [], ownership.resolver
+    asked, real = [], network.resolver
 
     class Rebinding:
         def resolve(self, name, kind, **options):
@@ -135,7 +137,7 @@ def test_the_checked_address_is_the_one_used(site):
             site.records[HOST, "A"] = ["10.0.0.1"]
             return answer
 
-    ownership.resolver = Rebinding  # monkeypatch in the fixture restores the original
+    network.resolver = Rebinding  # monkeypatch in the fixture restores the original
     verify(ORIGIN, TOKEN, "meta")
     assert asked == ["A", "AAAA"]
 

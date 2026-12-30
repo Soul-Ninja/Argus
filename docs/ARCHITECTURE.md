@@ -78,7 +78,15 @@ Use a GitHub App restricted to selected repositories with read-only contents and
 
 ## Isolation and privacy
 
-**Current enforcement** — The runner accepts only a loopback target. Chromium cannot resolve any other host, and requests outside the target origin or writes a case did not approve are refused before they are sent. Redirects to another loopback port are detected and block the case, but are not prevented. Discovery may press only closed menus and disclosures. Ownership checks connect only to addresses they have just checked. Containers and the same enforcement for the browser are not built yet, and are required before external targets.
+**Current enforcement** — Requests outside the target origin, or writes a case did not approve, are refused before they are sent. Chromium can resolve only its target or the gate. Discovery may press only closed menus and disclosures. Redirects within the demo container to another loopback port are detected and block the case, but are not prevented.
+
+**Containers** — The worker runs each job in its own container, removed when the job ends. It runs as a non-root user with a read-only file system, no capabilities, no new privileges, a seccomp profile, and memory, CPU, process and time limits. Chromium's own sandbox stays on. No host folder, Docker socket, credential or session detail goes in. The job arrives on stdin, and progress and evidence come back on stdout. If the worker dies, stdin closes and the container ends.
+
+The worker treats that output as untrusted. It checks sizes, message kinds, file names and types, and accepts a report only when every file it names has arrived. A container that breaks these rules, ends early or exceeds its time is a runner error, never a result about the site. A page that took over the whole container could still falsify the result of its own run.
+
+**Networks** — A demo store runs inside the same container as the browser, which has no network at all. A website container joins a private network whose only other member is a gate container. The gate tunnels to port 443 of the one approved host, resolves the name for every connection, refuses it unless every address is public, and connects to exactly those addresses. The browser has no direct route, DNS or UDP. The gate sees names, not encrypted content, so a compromised browser could reach another site served from the same address.
+
+**Not enabled** — The API still accepts demo names only. Before it accepts a website, a run must require a current ownership verification, and there must be a policy for the site's own asset hosts, request pacing and stopping on request. The --no-container option runs demo stores in a browser on the host and cannot open a website.
 
 Enforce verified destinations at the network boundary, including redirects and subrequests. Reject private, loopback, metadata and link-local destinations for external runs. Validate resolved addresses at connection time. Separate built-in demos on a restricted network. Allow necessary public asset origins only by explicit scoped policy. Never forward verification headers across origins.
 

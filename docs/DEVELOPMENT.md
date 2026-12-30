@@ -32,7 +32,7 @@ These commands work now.
 | uv run argus-demo [--fault NAME] [--page-targets N] [--out DIR] | Explore the demo store and write a report. Exits 0 when every case passes and nothing was cut short, 1 on any fail, 2 otherwise |
 | corepack pnpm exec playwright test --config services/worker/spec_runner [NAME] | Run saved specs against ARGUS_BASE_URL, by default the demo store on port 8000 |
 | uv run argus-db start or stop | Manage a private PostgreSQL in .data for development |
-| uv run argus-worker | Claim and execute queued runs |
+| uv run argus-worker [--no-container] | Run queued tests, each in a container. Builds the image when needed. The option uses a browser on this computer, for demo stores without Docker |
 | uv run fastapi run --host 127.0.0.1 | Serve the API on port 8000 |
 | corepack pnpm --dir apps/web build, then start | Serve the dashboard on http://127.0.0.1:3000. It needs the database, worker and API running |
 | corepack pnpm --dir apps/web dev | Serve the dashboard with live reload |
@@ -55,7 +55,7 @@ Create a deterministic store with a resettable cart and switchable checkout fail
 
 **Exit** — The identical case fails for the intended reason on the broken demo and passes on its repaired twin. A crashed browser produces an error.
 
-**Status** — Exit criterion met. The browser runs on the host rather than in a container, so the runner refuses every target except loopback. Container isolation is still required before any external target.
+**Status** — Exit criterion met. The worker runs the browser in a container. The argus-demo command still runs it on the host, where only loopback is accepted.
 
 ### 2. Discover and test pages
 
@@ -63,7 +63,7 @@ Add the inventory, viewport scheduler, policy checks, structured planner, loop d
 
 **Exit** — The agent discovers a menu-only page, avoids duplicate links, reports an unreachable target and reproduces each seeded symptom. A capped run remains partial.
 
-**Status** — Exit criterion met. The Node test runner is pinned to the same version as the Python package so both use one Chromium. Keep them in step. Specs are validated in a child process with a minimal environment, not yet in a container. The planner is rule-based. A model planner can implement the same interface, and its proposals pass through the same policy.
+**Status** — Exit criterion met. The Node test runner is pinned to the same version as the Python package so both use one Chromium. Keep them in step. Specs are validated in a child process with a minimal environment, inside the run's container. The planner is rule-based. A model planner can implement the same interface, and its proposals pass through the same policy.
 
 ### 3. Make runs visible
 
@@ -71,11 +71,13 @@ Add persistence, leases, SSE, dashboard, reports, cancellation and targeted rete
 
 **Exit** — A fresh visitor can launch a demo, refresh mid-run, inspect evidence, download results and retest. A second session cannot read the first run.
 
-**Status** — The API, job queue, leases, live events, cancellation, partial JSON and HTML reports, retesting, comparisons between runs of equal scope, early evidence deletion and the dashboard work for the demos, and the exit criterion is met for them. Ownership of a website can be verified by meta tag, DNS record or file, but this does not allow a run against it. Still to build are container isolation and network enforcement for the browser. The API accepts demo names only, so external targets stay disabled until those exist.
+**Status** — The API, job queue, leases, live events, cancellation, partial JSON and HTML reports, retesting, comparisons between runs of equal scope, early evidence deletion and the dashboard work for the demos, and the exit criterion is met for them. Ownership of a website can be verified by meta tag, DNS record or file. Every run happens in a disposable container, and a website could be reached only through a gate that checks each address. The API still accepts demo names only. Allowing a verified website is the next step, with the conditions listed under Isolation in the architecture.
 
 DATABASE_URL and ARTIFACT_ROOT override the development defaults. ARGUS_API_URL tells the dashboard server where the API is, by default http://127.0.0.1:8000. API tests start their own temporary PostgreSQL and need its programs installed. Set ARGUS_TEST_SERVER to the URL of a running server to use a temporary database there instead, which is quicker.
 
 The ownership tests are tests/test_ownership.py. They run the real checker against an HTTPS site and DNS server on loopback, defined in tests/website.py, and contact nothing else.
+
+The container tests are tests/test_container.py and one in tests/test_api_runs.py. Those that need Docker are skipped when it is not running, so check for skips before relying on them. The image is rebuilt automatically when the code inside it changes.
 
 The dashboard acceptance tests are tests/test_dashboard.py. They build the dashboard into apps/web/.next-test first, so a running dashboard is not disturbed. To split them across processes, build once with ARGUS_WEB_DIST=.next-test and set ARGUS_WEB_BUILT=1. TypeScript stays on 5.9 because the Next.js lint rules and the type generator do not support 7 yet.
 
