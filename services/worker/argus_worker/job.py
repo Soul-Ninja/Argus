@@ -17,6 +17,7 @@ def describe(run: dict, parent: dict | None) -> dict:
     job = {"page_targets": run["page_targets"]}
     if run["demo"].startswith("https://"):
         job |= {"origin": run["demo"], "asset_hosts": run["asset_hosts"]}
+        job |= {"routes": [r["route"] for r in run["repository"]["routes"]] if run["repository"] else []}
     else:
         job |= {"demo": run["demo"]}
     if parent:
@@ -34,7 +35,7 @@ def perform(job: dict, folder: Path, monitor: Monitor) -> dict:
             cases = select_cases(job["parent"], job["case_keys"], Target())
             run = retest(job["origin"], lambda: None, cases, folder, **options)
         else:
-            run = explore(job["origin"], lambda: None, Target(), folder, **options)
+            run = explore(job["origin"], lambda: None, Target(), folder, routes=job["routes"], **options)
         return run.as_dict() | {"specs": []}
     run, specs = run_demo(
         None if job["demo"] == REPAIRED else job["demo"],

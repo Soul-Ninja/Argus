@@ -5,15 +5,19 @@ import re
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from argus_api import github
 from playwright.sync_api import expect, sync_playwright
 
 import website
+from fake_github import FakeGitHub
 
 WEB = Path(__file__).parents[1] / "apps" / "web"
 NEXT = ["node", str(WEB / "node_modules" / "next" / "dist" / "bin" / "next")]
@@ -301,3 +305,30 @@ def test_visitor_proves_a_website_is_theirs(serve, api_url, storage, browser, mo
         expect(page.get_by_role("button", name="Check now")).to_be_visible()
         page.get_by_role("button", name=f"Remove {website.HOST}").click()
         expect(page.get_by_text("None yet.")).to_be_visible()
+
+
+def test_github_sign_in_returns_to_the_same_browser(serve, api_url, browser, monkeypatch, tmp_path):
+    """Browsers withhold the strict session cookie on the way back from another site."""
+    fake = FakeGitHub(monkeypatch, tmp_path)
+    url = serve(api_url)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            state = fake.sign_in(self.path)
+            self.send_response(302)
+            self.send_header("Location", f"{url}/v1/github/callback?code=good&state={state}")
+            self.end_headers()
+
+        def log_message(self, *_args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as elsewhere:
+        threading.Thread(target=elsewhere.serve_forever, daemon=True).start()
+        monkeypatch.setattr(github, "WEB", f"http://localhost:{elsewhere.server_port}")  # Another site to the browser
+        page = browser.new_context().new_page()
+        page.goto(f"{url}/sites")
+        expect(page.get_by_text("None yet.")).to_be_visible()
+        page.evaluate("fetch('/v1/github/connect', {method: 'POST'}).then((r) => r.json()).then((r) => { location = r.url })")
+        page.wait_for_url("**/sites?github=*")
+        assert page.url == f"{url}/sites?github=connected"
+        elsewhere.shutdown()

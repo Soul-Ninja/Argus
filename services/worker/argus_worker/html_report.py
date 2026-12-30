@@ -86,6 +86,20 @@ def render(run: dict, report: dict, reason: str, folder: Path) -> str:
             tag("div", *(_shot(r, folder) for r in affected), class_="shots"),
         ]
 
+    if code := report.get("code"):
+        body += [
+            tag("h2", "Likely code locations"),
+            tag("p", f"Guessed from file names in {code['name']} at commit {code['commit'] or 'unknown'}. "
+                     "The browser did not confirm them, and the site may run a different version."),
+            table(["Page", "File"], [(p["page"], p["file"]) for p in code["pages"]]),
+        ]
+        if code["problem"]:
+            body.append(tag("p", code["problem"]))
+        for key, text in (("missing", "In the repository, but not on the site"),
+                          ("unmatched", "On the site, but not in the repository")):
+            if code[key]:
+                body.append(tag("p", f"{text}: {', '.join(code[key])}"))
+
     ordered = sorted(report["cases"], key=lambda c: ORDER.index(c["outcome"]))
     inventory = report["inventory"]
     pages = [(p["url"], p["status"].replace("_", " "), p["reason"] or "") for p in inventory["pages"]]

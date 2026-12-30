@@ -52,8 +52,12 @@ POST /v1/session gives a browser a private demo session in an HttpOnly cookie. E
 | GET /v1/origins | This session's websites, with what to publish while a challenge is pending |
 | POST /v1/origins/{id}/verify | Check one method, meta, dns or file, and bind the origin. 409 says why the proof was not accepted, 429 asks to wait |
 | DELETE /v1/origins/{id} | Forget a website and its verification |
-| POST /v1/origins/{id}/runs | Test a verified website. Accepts page_targets and asset_hosts. 409 until it is verified. Otherwise like POST /v1/runs |
-| POST /v1/runs | Accept demo ID, and later scope, profiles and optional repository ref. Return 202 and run ID. Deduplicate by idempotency key |
+| POST /v1/origins/{id}/runs | Test a verified website. Accepts page_targets, asset_hosts and an optional repository with name, ref and folder. 409 until it is verified, or if the repository is not connected. Otherwise like POST /v1/runs |
+| GET /v1/github | Whether GitHub is set up and connected, and the readable repositories |
+| POST /v1/github/connect | The GitHub address to send the browser to. 503 when not set up |
+| GET /v1/github/callback, then /finish | Where GitHub returns. Ends at /sites?github=connected or failed |
+| DELETE /v1/github | Disconnect and forget what was read |
+| POST /v1/runs | Accept demo ID, and later scope and profiles. Return 202 and run ID. Deduplicate by idempotency key |
 | GET /v1/runs | The 50 newest runs of this session with their verdicts |
 | GET /v1/runs/{id} | Current status, inventory counts, outcomes and verdict |
 | GET /v1/runs/{id}/comparison?earlier={id} | Changes since an earlier run. 409 unless both are completed full runs with the same page_targets, and of the same website if either is one |
@@ -76,6 +80,12 @@ Send screenshot references instead of embedding full frames in every event. Repl
 Use a shared monotonic browser clock for action windows, frame gaps, layout changes and long tasks over 50 ms. Capture request status and sanitized console errors. A timing correlation is a lead. Confirm it with a replay or a trace before assigning cause.
 
 Use a GitHub App restricted to selected repositories with read-only contents and metadata. Pin the commit, parse supported route files statically and match observed paths and source-mapped frames. Never execute repository code. Resolve dynamic routes only with known safe fixture values. Label unmatched deployment revisions and inferred component links as tentative. Disconnect revokes access and clears cached private source. URL testing must survive provider failure.
+
+**Current GitHub connection** — The visitor signs in to a GitHub App, and GitHub lists which of the app's repositories they may read. Argus keeps those names for the session and discards the sign-in token. The state value is single-use and tied to the session. GitHub's answer arrives without the strict session cookie, so the callback page moves the browser on once before the answer is used. For a run, the API makes a token for that one repository, limited to reading contents and metadata, pins the commit and lists its files. It never downloads a file. The credentials stay in the API, and the worker and container get route names only.
+
+Routes come from Next.js app and pages folders. Other frameworks give no hints. Fixed routes that nothing links to are visited last. When one answers 404 or 410 it is recorded as not deployed, never as a failure, because the site may run another version. If the site links to it, it is a broken link as usual. Patterns such as /blog/[slug] are matched to visited pages and otherwise listed as unresolved. No address is invented for them.
+
+File locations are guesses from names. They sit under code in the report, apart from findings, with the pages that only the repository or only the site has. A GitHub failure is noted there and the site is still tested. Disconnecting forgets the repository names, stored route lists and locations. Files already written, such as report.json, keep file names until their evidence is deleted, and the app itself is uninstalled on GitHub.
 
 ## Isolation and privacy
 

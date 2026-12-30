@@ -5,6 +5,7 @@ import threading
 from collections.abc import AsyncIterable, Iterator
 from datetime import datetime
 from typing import Annotated, Literal
+from urllib.parse import urlencode
 from uuid import UUID
 
 from argus_worker.devdb import database_url
@@ -13,11 +14,11 @@ from argus_worker.records import Outcome
 from argus_worker.storage import FINAL, KEEP_DAYS, Conflict, QuotaExceeded, Storage
 from fastapi import APIRouter, Cookie, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import ownership
+from . import github, ownership
 
 COOKIE = "argus_session"
 POLL_SECONDS = 0.5
@@ -72,6 +73,25 @@ class RunRequest(BaseModel):
     page_targets: int = Field(50, ge=1, le=50)
 
 
+class RepositoryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(max_length=200, description="One of the connected repositories, as owner/name")
+    ref: str = Field("HEAD", pattern=r"^[\w][\w./-]{0,199}$", description="A branch, tag or commit")
+    folder: str = Field("", max_length=200, description="Where the Next.js app is, if the repository has several")
+
+
+class GitHubView(BaseModel):
+    configured: bool
+    connected: bool
+    repositories: list[str]
+    install_url: str | None
+
+
+class SignIn(BaseModel):
+    url: str
+
+
 class SiteRunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -79,6 +99,7 @@ class SiteRunRequest(BaseModel):
     asset_hosts: list[Annotated[str, Field(max_length=500)]] = Field(
         [], max_length=10, description="Other hosts the site loads images, styles, fonts, scripts or data from"
     )
+    repository: RepositoryRequest | None = None
 
 
 class RetestRequest(BaseModel):
@@ -140,6 +161,23 @@ class Change(BaseModel):
     change: Literal["resolved", "persistent", "new", "unchanged", "unverified"]
 
 
+class CodeLocation(BaseModel):
+    page: str
+    route: str
+    file: str
+
+
+class Code(BaseModel):
+    """Guesses from file names. Nothing here was confirmed by the browser."""
+
+    name: str
+    commit: str | None
+    problem: str | None
+    pages: list[CodeLocation]
+    missing: list[str] = Field(description="In the repository, but not on the site")
+    unmatched: list[str] = Field(description="On the site, but not in the repository")
+
+
 class Summary(BaseModel):
     verdict: str
     score: float | None
@@ -152,6 +190,7 @@ class Summary(BaseModel):
     pages: dict[str, int]
     findings: list[Finding]
     comparison: list[Change] | None = None
+    code: Code | None = None
 
 
 class RunState(BaseModel):
@@ -207,8 +246,24 @@ def view(run: dict) -> RunView:
             pages=pages,
             findings=report["findings"],
             comparison=report.get("comparison"),
+            code=report.get("code"),
         )
     return RunView(**{k: run[k] for k in RunView.model_fields if k != "summary"}, summary=summary)
+
+
+def read_repository(wanted: RepositoryRequest | None, connected: dict[str, int] | None) -> dict | None:
+    """A failure at GitHub is noted in the report. The website is tested either way."""
+    if wanted is None:
+        return None
+    if not connected or wanted.name not in connected:
+        raise HTTPException(409, "Connect this repository first")
+    try:
+        found = github.snapshot(wanted.name, connected[wanted.name], wanted.ref, wanted.folder.strip("/"))
+    except LookupError:
+        raise HTTPException(422, "This branch or commit was not found in the repository") from None
+    except github.GitHubError as error:
+        found = {"commit": None, "routes": [], "problem": str(error)}
+    return {"name": wanted.name} | found
 
 
 def origin_view(row: dict) -> OriginView:
@@ -246,6 +301,53 @@ def start_session(
         samesite="strict",
         secure=request.url.scheme == "https",
     )
+
+
+@router.get("/github")
+def read_github(session: SessionDep, storage: StorageDep) -> GitHubView:
+    repositories, configured = storage.repositories(session), github.configured()
+    return GitHubView(
+        configured=configured,
+        connected=repositories is not None,
+        repositories=sorted(repositories or {}),
+        install_url=github.install_url() if configured else None,
+    )
+
+
+@router.post("/github/connect")
+def connect_github(session: SessionDep, storage: StorageDep) -> SignIn:
+    """Where to send the browser to sign in. Connecting again refreshes the repositories."""
+    if not github.configured():
+        raise HTTPException(503, "GitHub is not set up on this server")
+    return SignIn(url=github.authorize_url(storage.start_github(session)))
+
+
+@router.get("/github/callback", response_class=HTMLResponse)
+def github_callback(request: Request) -> HTMLResponse:
+    """GitHub sends the browser here. The strict session cookie is missing until our own page moves it on."""
+    answer = urlencode({k: request.query_params.get(k, "")[:500] for k in ("code", "state")})
+    return HTMLResponse(
+        f'<!doctype html><title>Argus</title><meta http-equiv="refresh" content="0;url=/v1/github/finish?{answer}">',
+        headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"},
+    )
+
+
+@router.get("/github/finish", response_class=RedirectResponse)
+def finish_github(session: SessionDep, storage: StorageDep, state: str, code: str = "") -> RedirectResponse:
+    result = "failed"
+    if github.configured() and storage.finish_github(session, state) and code:
+        try:
+            storage.set_repositories(session, github.readable_repositories(code, state))
+            result = "connected"
+        except github.GitHubError:
+            pass
+    return RedirectResponse(f"/sites?github={result}", 303, headers={"Referrer-Policy": "no-referrer"})
+
+
+@router.delete("/github", status_code=204)
+def disconnect_github(session: SessionDep, storage: StorageDep) -> None:
+    """Forget the repositories and every route list read from them."""
+    storage.set_repositories(session, None)
 
 
 @router.post("/origins")
@@ -305,7 +407,8 @@ def test_origin(
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
     return view(storage.create_run(
-        origin["session_id"], origin["origin"], body.page_targets, key=idempotency_key, asset_hosts=hosts))
+        origin["session_id"], origin["origin"], body.page_targets, key=idempotency_key, asset_hosts=hosts,
+        repository=read_repository(body.repository, storage.repositories(origin["session_id"]))))
 
 
 @router.post("/runs", status_code=202)
@@ -354,6 +457,7 @@ def retest_run(
         parent_id=run["id"],
         case_keys=list(dict.fromkeys(body.case_keys)),
         asset_hosts=run["asset_hosts"],
+        repository=run["repository"],
     )
     return view(child)
 

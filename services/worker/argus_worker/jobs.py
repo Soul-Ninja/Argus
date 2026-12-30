@@ -16,6 +16,7 @@ from .devdb import DATA, database_url
 from .html_report import render
 from .monitor import Monitor
 from .records import Outcome
+from .routes import locate
 from .storage import LostLease, Storage
 
 CANCELLED = "The run was cancelled"
@@ -102,6 +103,8 @@ def _execute(
 ) -> tuple[dict, str]:
     parent = storage.get_run(run["parent_id"]) if run["parent_id"] else None
     report = perform(job.describe(run, parent), folder, monitor)
+    if repository := storage.get_run(run["id"])["repository"]:  # Read again, as GitHub may be disconnected by now
+        report["code"] = locate(repository, report)
     if parent:
         report["comparison"] = compare(parent["report"], report)
     interrupted = report["interrupted"] or ""

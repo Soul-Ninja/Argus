@@ -94,6 +94,43 @@ class Storage:
             ).fetchone()
         return row and row["id"]
 
+    # GitHub
+
+    def start_github(self, session_id: UUID) -> str:
+        """A single-use value that ties GitHub's answer to the browser that asked."""
+        state = secrets.token_urlsafe(32)
+        with self._transaction() as db:
+            db.execute(
+                """update sessions set github_state = %s, github_state_until = now() + interval '15 minutes'
+                   where id = %s""",
+                [_hash(state), session_id],
+            )
+        return state
+
+    def finish_github(self, session_id: UUID, state: str) -> bool:
+        with self._transaction() as db:
+            return db.execute(
+                """update sessions set github_state = null
+                   where id = %s and github_state = %s and github_state_until > now() returning id""",
+                [session_id, _hash(state)],
+            ).fetchone() is not None
+
+    def set_repositories(self, session_id: UUID, repositories: dict[str, int] | None) -> None:
+        """Remember what may be read. None disconnects and forgets everything read before."""
+        with self._transaction() as db:
+            db.execute(
+                "update sessions set github_repositories = %s where id = %s",
+                [None if repositories is None else Jsonb(repositories), session_id],
+            )
+            if repositories is None:
+                db.execute(
+                    "update runs set repository = null, report = report - 'code' where session_id = %s", [session_id])
+
+    def repositories(self, session_id: UUID) -> dict[str, int] | None:
+        with self._transaction() as db:
+            return db.execute(
+                "select github_repositories as r from sessions where id = %s", [session_id]).fetchone()["r"]
+
     # Websites and proof that the visitor controls them
 
     def add_origin(self, session_id: UUID, origin: str) -> dict:
@@ -167,6 +204,7 @@ class Storage:
         parent_id: UUID | None = None,
         case_keys: list[str] | None = None,
         asset_hosts: list[str] | None = None,
+        repository: dict | None = None,
     ) -> dict:
         asset_hosts = asset_hosts or []
         with self._transaction() as db:
@@ -196,9 +234,10 @@ class Storage:
             if counts["queued"] >= MAX_QUEUED:
                 raise QuotaExceeded("The queue is full. Try again later")
             run = db.execute(
-                """insert into runs (session_id, demo, page_targets, idempotency_key, parent_id, case_keys, asset_hosts)
-                   values (%s, %s, %s, %s, %s, %s, %s) returning *""",
-                [session_id, demo, page_targets, key, parent_id, case_keys, asset_hosts],
+                """insert into runs (session_id, demo, page_targets, idempotency_key, parent_id, case_keys, asset_hosts, repository)
+                   values (%s, %s, %s, %s, %s, %s, %s, %s) returning *""",
+                [session_id, demo, page_targets, key, parent_id, case_keys, asset_hosts,
+                 Jsonb(repository) if repository else None],
             ).fetchone()
             _append(db, run["id"], "run.queued", {})
             return run

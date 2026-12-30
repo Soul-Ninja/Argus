@@ -109,8 +109,10 @@ def test_a_job_carries_nothing_private():
         "demo": "checkout", "page_targets": 4, "case_keys": ["k"],
         "parent": {"inventory": {"pages": [{"url": "/", "status": "loaded"}]}},
     }
-    site = {"demo": ORIGIN, "asset_hosts": [CDN], "page_targets": 4, "session_id": "s"}
-    assert job.describe(site, None) == {"origin": ORIGIN, "asset_hosts": [CDN], "page_targets": 4}
+    repository = {"name": "me/shop", "commit": "c", "routes": [{"route": "/a", "file": "app/a/page.tsx"}]}
+    site = {"demo": ORIGIN, "asset_hosts": [CDN], "page_targets": 4, "session_id": "s", "repository": repository}
+    assert job.describe(site, None) == {
+        "origin": ORIGIN, "asset_hosts": [CDN], "page_targets": 4, "routes": ["/a"]}
 
 
 # The gate, against a local website
@@ -182,7 +184,7 @@ def test_a_website_is_explored_and_retested_through_the_gate(through_gate, monke
     monkeypatch.setattr(runner, "SITE_PAUSE_SECONDS", 0)
     for settings in runner.VIEWPORTS.values():  # The browser doesn't know the fixture's certificate authority
         monkeypatch.setitem(settings, "ignore_https_errors", True)
-    plan = {"origin": ORIGIN, "asset_hosts": hosts, "page_targets": 50,
+    plan = {"origin": ORIGIN, "asset_hosts": hosts, "page_targets": 50, "routes": [],
             "proxy": f"http://127.0.0.1:{server.server_address[1]}"}
     report = job.perform(plan, tmp_path, Monitor())
     assert {p["url"]: p["status"] for p in report["inventory"]["pages"]} == {"/": "loaded", "/about": "loaded"}
@@ -195,6 +197,32 @@ def test_a_website_is_explored_and_retested_through_the_gate(through_gate, monke
     parent = {"inventory": report["inventory"]}
     again = job.perform(plan | {"parent": parent, "case_keys": sorted(failed)}, tmp_path, Monitor())
     assert [c["outcome"] for c in again["cases"]] == ["fail", "fail"]
+
+
+def test_repository_routes_guide_a_run_but_never_fail_it(through_gate, monkeypatch, tmp_path):
+    site, server, _ask, _dialled = through_gate
+    meta = '<meta name=viewport content="width=device-width">'
+    site.page("/", f'{meta}<a href="/blog/hi">Blog</a>')
+    for path in ("/blog/hi", "/hidden"):
+        site.page(path, f'{meta}<a href="/linked">Next</a>' if path == "/hidden" else meta)
+    site.page("/broken", meta, 500)
+    monkeypatch.setattr(runner, "SITE_PAUSE_SECONDS", 0)
+    for settings in runner.VIEWPORTS.values():
+        monkeypatch.setitem(settings, "ignore_https_errors", True)
+    report = job.perform({
+        "origin": ORIGIN, "asset_hosts": [], "page_targets": 50, "proxy": f"http://127.0.0.1:{server.server_address[1]}",
+        "routes": ["/", "/old", "/linked", "/hidden", "/broken", "/blog/[slug]", "/shop/[id]"],
+    }, tmp_path, Monitor())
+    pages = {p["url"]: (p["status"], p["source"]) for p in report["inventory"]["pages"]}
+    assert pages == {
+        "/": ("loaded", "start"), "/blog/hi": ("loaded", "link"), "/hidden": ("loaded", "repository"),
+        "/old": ("not_deployed", "repository"),  # Only the repository knows it, so it may be another version
+        "/linked": ("unreachable", "link"),  # The site itself links to it, so it is a broken link
+        "/broken": ("unreachable", "repository"),
+    }
+    failed = {c["case"]["page"] for c in report["cases"] if c["outcome"] == "fail"}
+    assert failed == {"/linked", "/broken"}
+    assert report["inventory"]["templates"] == ["/shop/[id]"]
 
 
 def test_only_https_sites_pass_the_gate(tmp_path):

@@ -3,6 +3,7 @@
 import re
 import time
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from playwright.sync_api import Error, Page, TimeoutError
@@ -10,6 +11,7 @@ from playwright.sync_api import Error, Page, TimeoutError
 from .monitor import Monitor
 from .planner import Planner
 from .policy import Control, Observation, PolicyError, canonical, check_press, is_template
+from .routes import unvisited_patterns
 from .runner import ACTION_TIMEOUT_MS, Runner, read
 
 MAX_VARIANTS = 5  # Query variants of one path, so filters and pagination cannot run forever
@@ -29,9 +31,9 @@ OBSERVE = """(selector) => ({
 @dataclass
 class PageEntry:
     url: str
-    source: str  # start, declared, sitemap, link or menu
+    source: str  # start, declared, sitemap, link, menu or repository
     found_on: str | None
-    status: str = "queued"  # then loaded, unreachable, redirected or not_visited
+    status: str = "queued"  # then loaded, unreachable, redirected, not_visited or not_deployed
     reason: str | None = None
     aliases: list[str] = field(default_factory=list)
 
@@ -61,6 +63,8 @@ class Inventory:
             alias = re.sub(r"\?.*", "?…", seen_as)
             if seen_as != page and alias not in entry.aliases:
                 entry.aliases.append(alias)
+            if entry.status == "not_deployed" and source in ("link", "menu"):
+                entry.status, entry.source, entry.found_on = "unreachable", source, found_on  # A broken link after all
             return None
         path = page.split("?")[0]
         if "?" in page and sum(p.startswith(f"{path}?") for p in self.pages) >= MAX_VARIANTS:
@@ -87,6 +91,7 @@ def discover(
     actions_per_page: int,
     deadline: float,
     monitor: Monitor,
+    routes: Sequence[str] = (),
 ) -> Inventory:
     inventory = Inventory()
     inventory.add("/", runner.base_url, "start")
@@ -97,7 +102,12 @@ def discover(
 
     queue = deque(inventory.pages)
     visited = 0
-    while queue:
+    unlinked = [r for r in routes if not is_template(r)]
+    while queue or unlinked:
+        if not queue:  # The site itself comes first, so its links keep their own source
+            queue.extend(p for r in unlinked if (p := inventory.add(r, runner.base_url, "repository")))
+            unlinked = []
+            continue
         entry = inventory.pages[queue.popleft()]
         if stop := monitor.stop_reason():
             entry.status, entry.reason = "not_visited", stop
@@ -115,6 +125,7 @@ def discover(
             if entry.status != "loaded":
                 break
         monitor.emit("page.visited", {"page": entry.url, "status": entry.status, "source": entry.source})
+    inventory.templates += [r for r in unvisited_patterns(routes, inventory.pages) if r not in inventory.templates]
     return inventory
 
 
@@ -137,6 +148,8 @@ def _visit(
             return []
         if response and response.status >= 400:
             entry.status, entry.reason = "unreachable", f"HTTP {response.status}"
+            if entry.source == "repository" and response.status in (404, 410):
+                entry.status = "not_deployed"  # Nothing on the site leads here, so it may run another version
             return []
         landed = canonical(page.url, runner.base_url)
         if landed != entry.url:

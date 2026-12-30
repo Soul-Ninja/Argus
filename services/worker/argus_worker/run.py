@@ -57,6 +57,7 @@ def explore(
     *,
     limits: Limits = Limits(),
     planner: Planner | None = None,
+    routes: Sequence[str] = (),
     monitor: Monitor = Monitor(),
     proxy: str | None = None,
     asset_hosts: Sequence[str] = (),
@@ -74,6 +75,7 @@ def explore(
             actions_per_page=limits.actions_per_page,
             deadline=deadline,
             monitor=monitor,
+            routes=routes,
         )
         # Scope and cases are fixed here, before the first case runs.
         scope = Scope(

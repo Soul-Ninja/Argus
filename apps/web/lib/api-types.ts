@@ -24,6 +24,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Github */
+        get: operations["read_github_v1_github_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect Github
+         * @description Forget the repositories and every route list read from them.
+         */
+        delete: operations["disconnect_github_v1_github_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/github/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect Github
+         * @description Where to send the browser to sign in. Connecting again refreshes the repositories.
+         */
+        post: operations["connect_github_v1_github_connect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/github/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Github Callback
+         * @description GitHub sends the browser here. The strict session cookie is missing until our own page moves it on.
+         */
+        get: operations["github_callback_v1_github_callback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/github/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Finish Github */
+        get: operations["finish_github_v1_github_finish_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/origins": {
         parameters: {
             query?: never;
@@ -301,6 +379,39 @@ export interface components {
              */
             change: "resolved" | "persistent" | "new" | "unchanged" | "unverified";
         };
+        /**
+         * Code
+         * @description Guesses from file names. Nothing here was confirmed by the browser.
+         */
+        Code: {
+            /** Name */
+            name: string;
+            /** Commit */
+            commit: string | null;
+            /** Problem */
+            problem: string | null;
+            /** Pages */
+            pages: components["schemas"]["CodeLocation"][];
+            /**
+             * Missing
+             * @description In the repository, but not on the site
+             */
+            missing: string[];
+            /**
+             * Unmatched
+             * @description On the site, but not in the repository
+             */
+            unmatched: string[];
+        };
+        /** CodeLocation */
+        CodeLocation: {
+            /** Page */
+            page: string;
+            /** Route */
+            route: string;
+            /** File */
+            file: string;
+        };
         /** Count */
         Count: {
             /** Count */
@@ -320,6 +431,17 @@ export interface components {
             severity_reason: string;
             /** Case Keys */
             case_keys: string[];
+        };
+        /** GitHubView */
+        GitHubView: {
+            /** Configured */
+            configured: boolean;
+            /** Connected */
+            connected: boolean;
+            /** Repositories */
+            repositories: string[];
+            /** Install Url */
+            install_url: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -377,6 +499,26 @@ export interface components {
             file_url: string;
             /** File Content */
             file_content: string;
+        };
+        /** RepositoryRequest */
+        RepositoryRequest: {
+            /**
+             * Name
+             * @description One of the connected repositories, as owner/name
+             */
+            name: string;
+            /**
+             * Ref
+             * @description A branch, tag or commit
+             * @default HEAD
+             */
+            ref: string;
+            /**
+             * Folder
+             * @description Where the Next.js app is, if the repository has several
+             * @default
+             */
+            folder: string;
         };
         /** RetestRequest */
         RetestRequest: {
@@ -470,6 +612,11 @@ export interface components {
             finished_at: string | null;
             summary?: components["schemas"]["Summary"] | null;
         };
+        /** SignIn */
+        SignIn: {
+            /** Url */
+            url: string;
+        };
         /** SiteRunRequest */
         SiteRunRequest: {
             /**
@@ -483,6 +630,7 @@ export interface components {
              * @default []
              */
             asset_hosts: string[];
+            repository?: components["schemas"]["RepositoryRequest"] | null;
         };
         /** Summary */
         Summary: {
@@ -509,6 +657,7 @@ export interface components {
             findings: components["schemas"]["Finding"][];
             /** Comparison */
             comparison?: components["schemas"]["Change"][] | null;
+            code?: components["schemas"]["Code"] | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -553,6 +702,149 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_github_v1_github_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                argus_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disconnect_github_v1_github_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                argus_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    connect_github_v1_github_connect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                argus_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignIn"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    github_callback_v1_github_callback_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    finish_github_v1_github_finish_get: {
+        parameters: {
+            query: {
+                state: string;
+                code?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                argus_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            307: {
                 headers: {
                     [name: string]: unknown;
                 };
