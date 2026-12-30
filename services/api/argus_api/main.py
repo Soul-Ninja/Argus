@@ -1,0 +1,408 @@
+"""The HTTP API. It records requests and serves results; only the worker runs a browser."""
+
+import asyncio
+import threading
+from collections.abc import AsyncIterable, Iterator
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from argus_worker.devdb import database_url
+from argus_worker.jobs import artifact_root, compare, delete_evidence
+from argus_worker.records import Outcome
+from argus_worker.storage import FINAL, KEEP_DAYS, Conflict, QuotaExceeded, Storage
+from fastapi import APIRouter, Cookie, Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import ownership
+
+COOKIE = "argus_session"
+POLL_SECONDS = 0.5
+checks = threading.BoundedSemaphore(4)  # Slow websites must not use up the threads that serve everyone
+Demo = Literal["repaired", "checkout", "catalog", "overflow", "shipping"]
+CaseKey = Annotated[str, Field(min_length=1, max_length=500)]
+
+
+def get_storage() -> Iterator[Storage]:
+    with Storage(database_url()) as storage:
+        yield storage
+
+
+StorageDep = Annotated[Storage, Depends(get_storage, scope="lifespan")]
+
+
+def get_session(storage: StorageDep, argus_session: Annotated[str | None, Cookie()] = None) -> UUID:
+    session = storage.find_session(argus_session) if argus_session else None
+    if session is None:
+        raise HTTPException(401, "Start a session first")
+    return session
+
+
+SessionDep = Annotated[UUID, Depends(get_session)]
+
+
+def get_owned_run(run_id: UUID, session: SessionDep, storage: StorageDep) -> dict:
+    run = storage.get_run(run_id, session)
+    if run is None:
+        raise HTTPException(404, "Run not found")
+    return run
+
+
+RunDep = Annotated[dict, Depends(get_owned_run)]
+IdempotencyKey = Annotated[str | None, Header(min_length=1, max_length=200)]
+
+
+def get_owned_origin(origin_id: UUID, session: SessionDep, storage: StorageDep) -> dict:
+    origin = storage.get_origin(origin_id, session)
+    if origin is None:
+        raise HTTPException(404, "Website not found")
+    return origin
+
+
+OriginDep = Annotated[dict, Depends(get_owned_origin)]
+
+
+class RunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    demo: Demo
+    page_targets: int = Field(50, ge=1, le=50)
+
+
+class RetestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    case_keys: list[CaseKey] = Field(min_length=1, max_length=200)
+    demo: Demo | None = Field(None, description="The build to test. Defaults to the parent's build")
+
+
+class OriginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    address: str = Field(min_length=1, max_length=500)
+
+
+class VerifyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    method: ownership.Method
+
+
+class Proof(BaseModel):
+    """What to publish. Any one of these is enough."""
+
+    meta_tag: str
+    dns_name: str
+    dns_value: str
+    file_url: str
+    file_content: str
+
+
+class OriginView(BaseModel):
+    id: UUID
+    origin: str
+    status: Literal["pending", "expired", "verified"]
+    method: ownership.Method | None
+    verified_at: datetime | None
+    expires_at: datetime
+    proof: Proof | None = Field(description="Present while the challenge is pending")
+
+
+class Count(BaseModel):
+    count: int
+    total: int
+    percent: float | None
+
+
+class Finding(BaseModel):
+    symptom: str
+    severity: str
+    severity_reason: str
+    case_keys: list[str]
+
+
+class Change(BaseModel):
+    case: str
+    before: Outcome | None
+    after: Outcome | None
+    change: Literal["resolved", "persistent", "new", "unchanged", "unverified"]
+
+
+class Summary(BaseModel):
+    verdict: str
+    score: float | None
+    provisional: bool
+    incomplete_reasons: list[str]
+    outcomes: dict[Outcome, int]
+    page_coverage: Count
+    case_coverage: Count
+    pass_rate: Count
+    pages: dict[str, int]
+    findings: list[Finding]
+    comparison: list[Change] | None = None
+
+
+class RunState(BaseModel):
+    id: UUID
+    parent_id: UUID | None
+    demo: str
+    page_targets: int
+    status: str
+    completion_reason: str | None
+    cancel_requested: bool
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class RunView(RunState):
+    summary: Summary | None = None
+
+
+class RunListItem(RunState):
+    verdict: str | None
+    score: float | None
+
+
+class ArtifactView(BaseModel):
+    name: str
+    content_type: str
+    size: int
+    sha256: str
+    expires_at: datetime
+
+
+class EventView(BaseModel):
+    run_id: UUID
+    sequence: int
+    kind: str
+    timestamp: datetime
+    payload: dict
+
+
+def view(run: dict) -> RunView:
+    summary = None
+    # While a run is active its stored report is only a fallback for a lost worker.
+    if run["status"] in FINAL and (report := run["report"]):
+        score = report["score"]
+        pages: dict[str, int] = {}
+        for page in report["inventory"]["pages"]:
+            pages[page["status"]] = pages.get(page["status"], 0) + 1
+        summary = Summary(
+            **{k: score[k] for k in ("verdict", "provisional", "incomplete_reasons", "outcomes",
+                                     "page_coverage", "case_coverage", "pass_rate")},
+            score=score["overall"],
+            pages=pages,
+            findings=report["findings"],
+            comparison=report.get("comparison"),
+        )
+    return RunView(**{k: run[k] for k in RunView.model_fields if k != "summary"}, summary=summary)
+
+
+def origin_view(row: dict) -> OriginView:
+    status = "verified" if row["verified_at"] else "expired" if row["expired"] else "pending"
+    record = f"{ownership.META_NAME}={row['token']}"
+    proof = Proof(
+        meta_tag=f'<meta name="{ownership.META_NAME}" content="{row["token"]}">',
+        dns_name=f"{ownership.DNS_LABEL}.{row['origin'].removeprefix('https://')}",
+        dns_value=record,
+        file_url=row["origin"] + ownership.FILE_PATH,
+        file_content=row["token"],
+    )
+    return OriginView(
+        **{k: row[k] for k in ("id", "origin", "method", "verified_at", "expires_at")},
+        status=status,
+        proof=proof if status == "pending" else None,
+    )
+
+
+router = APIRouter(prefix="/v1")
+
+
+@router.post("/session", status_code=204)
+def start_session(
+    request: Request, response: Response, storage: StorageDep, argus_session: Annotated[str | None, Cookie()] = None
+) -> None:
+    """Give this browser a private demo session. An existing one is kept."""
+    if argus_session and storage.find_session(argus_session):
+        return
+    response.set_cookie(
+        COOKIE,
+        storage.create_session(),
+        max_age=KEEP_DAYS * 86400,
+        httponly=True,
+        samesite="strict",
+        secure=request.url.scheme == "https",
+    )
+
+
+@router.post("/origins")
+def add_origin(body: OriginRequest, session: SessionDep, storage: StorageDep) -> OriginView:
+    """Issue an ownership challenge. Asking again returns the current one until it expires."""
+    try:
+        origin = ownership.normalize(body.address)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    return origin_view(storage.add_origin(session, origin))
+
+
+@router.get("/origins")
+def list_origins(session: SessionDep, storage: StorageDep) -> list[OriginView]:
+    return [origin_view(row) for row in storage.list_origins(session)]
+
+
+@router.post("/origins/{origin_id}/verify")
+def verify_origin(body: VerifyRequest, origin: OriginDep, storage: StorageDep) -> OriginView:
+    """Look for the proof now. This does not allow runs against the website."""
+    if origin["verified_at"]:
+        return origin_view(origin)
+    if origin["expired"]:
+        raise HTTPException(409, "This challenge has expired. Get a new one")
+    storage.allow_origin_check(origin["session_id"])
+    if not checks.acquire(blocking=False):
+        raise HTTPException(429, "Too many websites are being checked. Try again in a moment")
+    try:
+        ownership.verify(origin["origin"], origin["token"], body.method)
+    except ownership.NotVerified as error:
+        raise HTTPException(409, str(error)) from None
+    finally:
+        checks.release()
+    if verified := storage.verify_origin(origin["id"], origin["token"], body.method):
+        return origin_view(verified)
+    # Something else changed it during the check. Only another successful check may stand.
+    current = storage.get_origin(origin["id"], origin["session_id"])
+    if current and current["verified_at"]:
+        return origin_view(current)
+    raise HTTPException(409, "This challenge changed during the check. Reload and try again")
+
+
+@router.delete("/origins/{origin_id}", status_code=204)
+def remove_origin(origin: OriginDep, storage: StorageDep) -> None:
+    storage.remove_origin(origin["id"])
+
+
+@router.post("/runs", status_code=202)
+def create_run(
+    body: RunRequest, session: SessionDep, storage: StorageDep, idempotency_key: IdempotencyKey = None
+) -> RunView:
+    return view(storage.create_run(session, body.demo, body.page_targets, key=idempotency_key))
+
+
+@router.get("/runs")
+def list_runs(session: SessionDep, storage: StorageDep) -> list[RunListItem]:
+    """The 50 newest runs of this session."""
+    return [RunListItem(**run) for run in storage.list_runs(session)]
+
+
+@router.get("/runs/{run_id}")
+def read_run(run: RunDep) -> RunView:
+    return view(run)
+
+
+@router.post("/runs/{run_id}/cancel", status_code=202)
+def cancel_run(run: RunDep, storage: StorageDep) -> RunView:
+    storage.cancel(run["id"])
+    return view(storage.get_run(run["id"]))
+
+
+@router.post("/runs/{run_id}/retest", status_code=202)
+def retest_run(
+    body: RetestRequest, run: RunDep, storage: StorageDep, idempotency_key: IdempotencyKey = None
+) -> RunView:
+    if run["status"] != "completed":
+        raise HTTPException(409, "Only a completed run can be retested")
+    known = {case["case"]["key"] for case in run["report"]["cases"]}
+    if unknown := sorted(set(body.case_keys) - known):
+        raise HTTPException(422, f"Not cases of this run: {', '.join(unknown[:5])}")
+    child = storage.create_run(
+        run["session_id"],
+        body.demo or run["demo"],
+        run["page_targets"],
+        key=idempotency_key,
+        parent_id=run["id"],
+        case_keys=list(dict.fromkeys(body.case_keys)),
+    )
+    return view(child)
+
+
+@router.get("/runs/{run_id}/comparison")
+def compare_runs(run: RunDep, storage: StorageDep, earlier: UUID) -> list[Change]:
+    """What changed since an earlier full run that had the same scope."""
+    before = storage.get_run(earlier, run["session_id"])
+    if before is None:
+        raise HTTPException(404, "Run not found")
+    if run["status"] != "completed" or before["status"] != "completed":
+        raise HTTPException(409, "Only completed runs can be compared")
+    if run["parent_id"] or before["parent_id"]:
+        raise HTTPException(409, "A retest covers only selected checks, so it can't be compared with other runs")
+    if run["page_targets"] != before["page_targets"]:
+        raise HTTPException(409, "These runs were asked to cover different amounts of the store")
+    if before["created_at"] >= run["created_at"]:
+        raise HTTPException(409, "Choose a run that started before this one")
+    return [Change(**change) for change in compare(before["report"], run["report"], include_missing=True)]
+
+
+@router.get("/runs/{run_id}/events", response_class=EventSourceResponse)
+async def stream_events(
+    run: RunDep, storage: StorageDep, last_event_id: Annotated[int, Header(ge=0)] = 0
+) -> AsyncIterable[ServerSentEvent]:
+    """Replay events after Last-Event-ID, then follow the run until it ends."""
+    sequence = last_event_id
+    while True:
+        events, last = await run_in_threadpool(storage.events_after, run["id"], sequence)
+        for event in events:
+            sequence = event["sequence"]
+            data = EventView(timestamp=event["created_at"], **{k: event[k] for k in ("run_id", "sequence", "kind", "payload")})
+            yield ServerSentEvent(data=data, event=event["kind"], id=str(sequence))
+        if last:
+            return
+        await asyncio.sleep(POLL_SECONDS)
+
+
+@router.get("/runs/{run_id}/artifacts")
+def list_artifacts(run: RunDep, storage: StorageDep) -> list[ArtifactView]:
+    return [ArtifactView(**{k: a[k] for k in ArtifactView.model_fields}) for a in storage.artifacts(run["id"])]
+
+
+@router.delete("/runs/{run_id}/artifacts", status_code=204)
+def delete_artifacts(run: RunDep, storage: StorageDep) -> None:
+    """Delete a finished run's evidence for good. Its verdict and findings stay."""
+    delete_evidence(storage, artifact_root(), run["id"])
+
+
+@router.get("/runs/{run_id}/artifacts/{name:path}", response_class=FileResponse)
+def download_artifact(name: str, run: RunDep, storage: StorageDep) -> FileResponse:
+    # Only a name already recorded for this run reaches the file system.
+    found = storage.artifacts(run["id"], name)
+    path = artifact_root() / str(run["id"]) / name
+    if not found or not path.is_file():
+        raise HTTPException(404, "Artifact not found")
+    return FileResponse(
+        path,
+        media_type=found[0]["content_type"],
+        filename=path.name,
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
+    )
+
+
+app = FastAPI(title="Argus", version="0.1.0", max_body_size=65536)
+app.include_router(router)
+
+
+@app.exception_handler(Conflict)
+def conflict(_request: Request, error: Conflict) -> JSONResponse:
+    return JSONResponse({"detail": str(error)}, 409)
+
+
+@app.exception_handler(QuotaExceeded)
+def quota_exceeded(_request: Request, error: QuotaExceeded) -> JSONResponse:
+    return JSONResponse({"detail": str(error)}, 429)
+
+
+@app.get("/health")
+def health(storage: StorageDep) -> dict[str, str]:
+    storage.find_session("")
+    return {"status": "ok"}

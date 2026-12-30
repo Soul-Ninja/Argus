@@ -1,0 +1,25 @@
+{
+  "name": "@argus/web",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1",
+    "types": "uv run python -c \"import json; from argus_api.main import app; print(json.dumps(app.openapi()))\" | openapi-typescript --output lib/api-types.ts",
+    "check": "eslint . --max-warnings 0 && next typegen && tsc --noEmit"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "16.5.3",
+    "openapi-typescript": "7.13.0",
+    "typescript": "~5.9.3"
+  }
+}

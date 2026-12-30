@@ -1,0 +1,90 @@
+# Implementation sequence
+
+## Proposed repository layout
+
+Keep the seven handoff files in place. Create implementation directories only when their milestone starts.
+
+| Path | Responsibility |
+| --- | --- |
+| apps/web | Next.js dashboard and typed API client |
+| services/api | FastAPI routes, authorization and run persistence |
+| services/worker | Scheduler, browser adapter, model adapter, assertions and reports |
+| fixtures | Deterministic broken and repaired demo applications |
+| tests/evals | Benchmark labels, matching and results |
+| infra | Container images, local Compose stack and network policy |
+
+Use one Python workspace for API and worker with separate process entry points. Generate client types from FastAPI OpenAPI. Keep browser execution in a disposable container. Pin toolchains and commit lockfiles when adding each runtime.
+
+## Local bootstrap
+
+Install Git, Docker with Compose, Python 3.12 with uv and a supported Node LTS with pnpm. Start with the fixture and Python runner. Add Node tooling for generated TypeScript tests and the dashboard. Pin Chromium to the Playwright package in the image.
+
+Create an environment example when the first service lands. Document DATABASE_URL, ARTIFACT_ROOT and demo mode. Keep model keys, GitHub App credentials and signing secrets server-side and optional in fixture mode. Use a fake planner and local storage for repeatable development. Ignore local secrets, traces and generated reports in Git.
+
+These commands work now.
+
+| Command | Behavior |
+| --- | --- |
+| uv sync | Install the pinned Python dependencies |
+| corepack pnpm install | Install the pinned Node test runner for generated specs |
+| uv run playwright install chromium | Install the matching Chromium |
+| uv run pytest | Run scoring tests and real-browser fixture tests |
+| uv run argus-demo [--fault NAME] [--page-targets N] [--out DIR] | Explore the demo store and write a report. Exits 0 when every case passes and nothing was cut short, 1 on any fail, 2 otherwise |
+| corepack pnpm exec playwright test --config services/worker/spec_runner [NAME] | Run saved specs against ARGUS_BASE_URL, by default the demo store on port 8000 |
+| uv run argus-db start or stop | Manage a private PostgreSQL in .data for development |
+| uv run argus-worker | Claim and execute queued runs |
+| uv run fastapi run --host 127.0.0.1 | Serve the API on port 8000 |
+| corepack pnpm --dir apps/web build, then start | Serve the dashboard on http://127.0.0.1:3000. It needs the database, worker and API running |
+| corepack pnpm --dir apps/web dev | Serve the dashboard with live reload |
+| corepack pnpm --dir apps/web check | Lint and type-check the dashboard |
+| corepack pnpm --dir apps/web types | Regenerate the client types after an API change |
+| uv run python -m demo_store.server [--fault NAME] [--port N] | Serve the demo store for manual inspection |
+
+The following are command contracts to implement with the corresponding manifests. They are not available yet.
+
+| Proposed root command | Expected behavior |
+| --- | --- |
+| docker compose up --build | Start local demos, database, API, worker and web in containers |
+| uv run qa-eval --suite frontend-v1 | Produce versioned benchmark results |
+
+## Build order
+
+### 1. Prove the browser runner
+
+Create a deterministic store with a resettable cart and switchable checkout failure. Define a single case that expects a confirmation heading. Capture actions, request status, browser exceptions and a sanitized screenshot. Implement outcome records and scoring with unit tests before connecting an LLM.
+
+**Exit** — The identical case fails for the intended reason on the broken demo and passes on its repaired twin. A crashed browser produces an error.
+
+**Status** — Exit criterion met. The browser runs on the host rather than in a container, so the runner refuses every target except loopback. Container isolation is still required before any external target.
+
+### 2. Discover and test pages
+
+Add the inventory, viewport scheduler, policy checks, structured planner, loop detection and performance probes. Add the two remaining fixture pairs. Generate a Playwright spec from recorded actions and validate it inside isolation.
+
+**Exit** — The agent discovers a menu-only page, avoids duplicate links, reports an unreachable target and reproduces each seeded symptom. A capped run remains partial.
+
+**Status** — Exit criterion met. The Node test runner is pinned to the same version as the Python package so both use one Chromium. Keep them in step. Specs are validated in a child process with a minimal environment, not yet in a container. The planner is rule-based. A model planner can implement the same interface, and its proposals pass through the same policy.
+
+### 3. Make runs visible
+
+Add persistence, leases, SSE, dashboard, reports, cancellation and targeted retesting. Implement verification and network policy before allowing external targets. Keep public demos separate.
+
+**Exit** — A fresh visitor can launch a demo, refresh mid-run, inspect evidence, download results and retest. A second session cannot read the first run.
+
+**Status** — The API, job queue, leases, live events, cancellation, partial JSON and HTML reports, retesting, comparisons between runs of equal scope, early evidence deletion and the dashboard work for the demos, and the exit criterion is met for them. Ownership of a website can be verified by meta tag, DNS record or file, but this does not allow a run against it. Still to build are container isolation and network enforcement for the browser. The API accepts demo names only, so external targets stay disabled until those exist.
+
+DATABASE_URL and ARTIFACT_ROOT override the development defaults. ARGUS_API_URL tells the dashboard server where the API is, by default http://127.0.0.1:8000. API tests start their own temporary PostgreSQL and need its programs installed. Set ARGUS_TEST_SERVER to the URL of a running server to use a temporary database there instead, which is quicker.
+
+The ownership tests are tests/test_ownership.py. They run the real checker against an HTTPS site and DNS server on loopback, defined in tests/website.py, and contact nothing else.
+
+The dashboard acceptance tests are tests/test_dashboard.py. They build the dashboard into apps/web/.next-test first, so a running dashboard is not disturbed. To split them across processes, build once with ARGUS_WEB_DIST=.next-test and set ARGUS_WEB_BUILT=1. TypeScript stays on 5.9 because the Next.js lint rules and the type generator do not support 7 yet.
+
+### 4. Add repository context and evaluate
+
+Implement read-only GitHub selection and route hints. Exercise missing permissions and commit mismatch. Run the benchmark, document measured results, deploy with quotas and record a short demo.
+
+**Exit** — URL-only testing works with GitHub disconnected. Reports distinguish inferred code locations from confirmed evidence. Publish the evaluation conditions and limitations.
+
+## Continuous checks
+
+On pull requests run lint, type checks, unit tests and deterministic fixture smoke tests without external credentials. Run live model evaluations separately under a spend limit. Require successful migration and cancellation tests before deployment. Keep public URL submission disabled until isolation and access checks pass.

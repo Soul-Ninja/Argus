@@ -1,0 +1,43 @@
+# Autonomous Frontend QA
+
+Give the agent an authorized site. See which pages it reached, what it tested, what failed and how to reproduce each bug.
+
+Argus explores a local demo store in a real browser, finds its pages, tests them on desktop and mobile and scores the result. The planner is rule-based, so it needs no model or credentials. Each confirmed failure can become a Playwright test, saved only after it fails on the broken store and passes on the repaired one.
+
+Run it with Python 3.12 or later and uv. Generated tests also need Node.js with corepack. Without it, runs still work and the tests are withheld.
+
+~~~bash
+uv sync
+corepack pnpm install
+uv run playwright install chromium
+uv run argus-demo --fault checkout
+uv run argus-demo
+~~~
+
+The first run fails and is release blocked. The second passes every case but stays Incomplete, because accessibility checks do not exist yet. Other faults are `catalog`, `overflow` and `shipping`. To use the dashboard instead, install PostgreSQL 16 or later and start each part, giving the worker, API and dashboard their own terminals. The first command starts a private database in `.data/` and does not touch an installed server.
+
+~~~bash
+uv run argus-db start
+uv run argus-worker
+uv run fastapi run --host 127.0.0.1
+corepack pnpm --dir apps/web build
+corepack pnpm --dir apps/web start
+~~~
+
+Then open http://127.0.0.1:3000. API documentation is at http://127.0.0.1:8000/docs. **Your websites** lets you prove that a site is yours, but Argus tests only the demo stores for now. When calling the API directly, start with `POST /v1/session`.
+
+Each command-line run writes a report, screenshots and any generated tests under `artifacts/`.
+
+## Where to start
+
+| Reader | File | Decision it owns |
+| --- | --- | --- |
+| Anyone taking over the project | [PROJECT.md](PROJECT.md) | Full product brief, scope, experience and release criteria |
+| Coding agents | [AGENTS.md](AGENTS.md) | Working rules and verification |
+| Engineers | [Architecture](docs/ARCHITECTURE.md) | Components, data flow, interfaces and isolation |
+| QA and engineering | [Testing](docs/TESTING.md) | Test design, scoring, verdicts and evaluation |
+| Implementers | [Development](docs/DEVELOPMENT.md) | Build order, local setup and milestone checks |
+
+SKILLS.md is reserved for the owner.
+
+Start with a broken checkout and its working twin. Prove the same browser test can distinguish them before adding AI exploration.

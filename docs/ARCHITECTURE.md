@@ -1,0 +1,85 @@
+# Runtime architecture
+
+## Service boundaries
+
+| Component | Owns |
+| --- | --- |
+| Next.js, TypeScript | Run setup, live viewer, results and history. No provider secrets |
+| FastAPI | Identity, project membership, verification, run lifecycle, event replay and artifacts |
+| PostgreSQL | Run queue, worker leases, inventory, test definitions, attempts, findings and ordered events |
+| Python worker | Scheduling, policy checks, model calls, diagnosis and deterministic scoring |
+| Disposable Chromium runner | Playwright actions, accessibility snapshots, redacted screenshots, CDP and PerformanceObserver telemetry |
+| Private artifact storage | Screenshots, traces, HTML, JSON and validated TypeScript specs with expiring access |
+
+Start with a database-backed queue. Claim a job transactionally with a renewable lease. On worker loss, mark interrupted attempts as errors and resume only safe pending work. Never replay an uncertain submission automatically. Add pgvector for similar findings only after measuring retrieval quality. Historical matches cannot establish a pass or failure.
+
+## Run lifecycle
+
+Draft → queued → discovering → testing → reporting → completed. Verification and scope approval precede queueing. Discovery may extend the inventory during testing. Cancellation, exhausted budgets or infrastructure loss produce a partial report when evidence exists. Use failed when no usable report exists. Store completion reason independently of the QA verdict.
+
+The orchestrator selects the next uncovered page and viewport. Observe a screenshot with numbered controls and a compact accessibility list. Plan one typed action, check policy, execute it and evaluate evidence. Refresh element IDs after each state change. Allow only scoped navigation, click, synthetic fill, select, key press, scroll, resize and bounded wait. Reject stale IDs and arbitrary model scripts.
+
+Use a normalized route plus meaningful UI state to detect loops. Begin with 15 actions per journey, 50 page targets and 10 minutes per run as configurable defaults. Record all limits before starting. Track model usage separately and stop model calls at the configured spend limit. On exhaustion mark remaining work explicitly.
+
+**Leases** — A worker holds a 30-second lease and renews it every second. Each write checks the lease token, so a stalled worker cannot change a run that was taken over. Before every case the worker saves the report to publish if it dies, with that case as an error and the rest as blocked. The next worker publishes it with reason worker_lost and replays nothing. A run that ends without any report, including one cancelled while queued, is failed.
+
+**Storage** — Sessions, runs, events and artifact records have their own tables. Inventory, cases, attempts and findings are stored together in the run's report until something needs to query them separately.
+
+**Dashboard** — The Next.js server passes /v1 requests to the API unchanged, so the browser sees one origin and the session cookie stays HttpOnly and SameSite=Strict. It holds no secrets and makes no decisions about runs. Response compression is off because it would delay live events. A reload replays every event, and a finished run is read from its stored summary and report.json.
+
+**Reports and deletion** — The worker writes report.json and report.html when a run ends. The HTML file embeds the screenshots of confirmed failures, escapes all page text and forbids scripts and network access. Its failure never costs the run its result. Early deletion blocks access first, then removes the run's folder and the attempts stored with its report. The verdict, outcomes, findings, page list and event history stay, so the run can still be read and retested. A file that cannot be removed yet is retried by the worker's hourly cleanup. The same cleanup removes the files and stored attempts of runs that ended more than seven days ago.
+
+**Comparisons** — A retest stores its comparison with its parent. Two separate full runs are compared on request, so neither report changes. The same rule covers both. Fail then pass is resolved, fail then fail is persistent, and pass then fail is new. Anything without a clear result in both runs, including a case one run lacks, is unverified and never resolved. Builds may differ, but the requested scope must not.
+
+**Ownership** — A challenge belongs to one session and one HTTPS origin on the standard port, and lasts 72 hours. Its token goes in an argus-verification meta tag in the head of the home page, a TXT record at _argus-challenge under the host, or /.well-known/argus-verification.txt. The API process makes the check. It resolves the host once, refuses the site unless every address is public, and connects to those same addresses while TLS proves the host name. Home page redirects are followed only within the origin, and file redirects never. Each check has a ten-second limit, a size limit and no cookies. A session can check once every five seconds and keep ten websites. A verification lasts as long as its session, at most seven days. It is not permission to run. Before external runs are enabled, starting one must require a current verification and apply its own address checks, because DNS and ownership can change.
+
+## Records and invariants
+
+- Project owns verified origins and optional read-only repository installations. Store installation references separately from run data.
+- Run snapshots scope, build or commit, browser version, profiles, policy, budgets and scoring version. A retest references its parent.
+- Page stores canonical URL, discovery source, scope decision and reason. A page target pairs a page with a viewport. Keep unresolved route patterns in a separate inventory.
+- Case stores stable key, owning target, category, prerequisites, expected result, expectation source and critical flag. Attempts hold actions, observations and evidence references. Compute one final outcome per case.
+- Finding links multiple cases to a symptom, severity, confidence, reproduction steps, explanation and optional code references. Preserve observations separately from hypotheses.
+- Event has unique (run_id, sequence), timestamp, kind and sanitized payload. Artifact has run owner, content type, digest and expiry.
+
+## Proposed HTTP contract
+
+POST /v1/session gives a browser a private demo session in an HttpOnly cookie. Every /v1/runs route requires it, and another session's run returns 404. Every /v1/origins route does too, and answers 404 the same way. The routes below are built, with single artifacts at GET /v1/runs/{id}/artifacts/{name}. POST /v1/runs accepts a demo name and page_targets. Retest accepts case_keys and an optional demo to use as the new build.
+
+| Method and path | Behavior |
+| --- | --- |
+| POST /v1/origins | Issue an expiring ownership challenge for an address. Returns the current one until it expires, and 422 for an address that is not a public HTTPS site |
+| GET /v1/origins | This session's websites, with what to publish while a challenge is pending |
+| POST /v1/origins/{id}/verify | Check one method, meta, dns or file, and bind the origin. 409 says why the proof was not accepted, 429 asks to wait |
+| DELETE /v1/origins/{id} | Forget a website and its verification |
+| POST /v1/runs | Accept demo ID, and later a verified target, scope, profiles and optional repository ref. Return 202 and run ID. Deduplicate by idempotency key |
+| GET /v1/runs | The 50 newest runs of this session with their verdicts |
+| GET /v1/runs/{id} | Current status, inventory counts, outcomes and verdict |
+| GET /v1/runs/{id}/comparison?earlier={id} | Changes since an earlier run. 409 unless both are completed full runs with the same page_targets |
+| GET /v1/runs/{id}/events | SSE with sequence IDs, heartbeat and Last-Event-ID replay |
+| POST /v1/runs/{id}/cancel | Idempotently stop scheduling and close the runner |
+| GET /v1/runs/{id}/artifacts | Authorized manifest of reports, evidence and specs |
+| DELETE /v1/runs/{id}/artifacts | Delete a finished run's evidence early. Idempotent, and 409 while the run is active |
+| POST /v1/runs/{id}/retest | Create a child run from selected stable case keys |
+
+Example sanitized event
+
+~~~json
+{"run_id":"r7","sequence":42,"kind":"case.finished","timestamp":"2026-12-01T12:00:00Z","payload":{"case":"checkout.confirm.mobile","outcome":"fail","action_id":"a19","evidence":["ev3"]}}
+~~~
+
+Send screenshot references instead of embedding full frames in every event. Replay missed events in order and ignore duplicates. Authorize every read, stream, cancellation and download against the run owner or isolated demo session.
+
+## Evidence and GitHub
+
+Use a shared monotonic browser clock for action windows, frame gaps, layout changes and long tasks over 50 ms. Capture request status and sanitized console errors. A timing correlation is a lead. Confirm it with a replay or a trace before assigning cause.
+
+Use a GitHub App restricted to selected repositories with read-only contents and metadata. Pin the commit, parse supported route files statically and match observed paths and source-mapped frames. Never execute repository code. Resolve dynamic routes only with known safe fixture values. Label unmatched deployment revisions and inferred component links as tentative. Disconnect revokes access and clears cached private source. URL testing must survive provider failure.
+
+## Isolation and privacy
+
+**Current enforcement** — The runner accepts only a loopback target. Chromium cannot resolve any other host, and requests outside the target origin or writes a case did not approve are refused before they are sent. Redirects to another loopback port are detected and block the case, but are not prevented. Discovery may press only closed menus and disclosures. Ownership checks connect only to addresses they have just checked. Containers and the same enforcement for the browser are not built yet, and are required before external targets.
+
+Enforce verified destinations at the network boundary, including redirects and subrequests. Reject private, loopback, metadata and link-local destinations for external runs. Validate resolved addresses at connection time. Separate built-in demos on a restricted network. Allow necessary public asset origins only by explicit scoped policy. Never forward verification headers across origins.
+
+Use non-root, resource-limited ephemeral containers with browser sandboxing, no host mounts or Docker socket, no inherited credentials and strict timeouts. Block unapproved mutations, external submissions, purchases and deletion even if page text requests them. Redact form values, tokens, query secrets and personal data before streaming, storing or sending to a model. Suppress unsafe frames. Default evidence expiry is seven days with earlier owner deletion. Apply session quotas to public demos.

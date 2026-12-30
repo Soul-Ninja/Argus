@@ -1,0 +1,37 @@
+[project]
+name = "argus"
+version = "0.1.0"
+description = "Autonomous frontend QA with browser evidence and deterministic scoring"
+requires-python = ">=3.12"
+dependencies = [
+    "certifi>=2026.11.20",
+    "dnspython>=2.9.2",
+    "fastapi[standard]>=0.170.4",
+    "idna>=3.22",
+    "playwright==1.65.2",
+    "psycopg[binary,pool]>=3.3.11",
+]
+
+[project.scripts]
+argus-demo = "argus_worker.demo:main"
+argus-db = "argus_worker.devdb:main"
+argus-worker = "argus_worker.jobs:main"
+
+[tool.fastapi]
+entrypoint = "argus_api.main:app"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "trustme>=1.2.1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["services/api/argus_api", "services/worker/argus_worker", "fixtures/demo_store"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
