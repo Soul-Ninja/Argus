@@ -84,7 +84,8 @@ def explore(
             required_journeys=tuple(c.key for c in target.journeys),
             unresolved_routes=tuple(inventory.templates),
         )
-        cases = plan_cases(target, inventory.with_status("loaded"), inventory.with_status("unreachable"))
+        menus = {page.url: page.menus for page in inventory.pages.values()}
+        cases = plan_cases(target, inventory.with_status("loaded"), inventory.with_status("unreachable"), menus)
         return _test(runner, cases, scope, inventory, limits, deadline, list(inventory.truncated), monitor)
 
 

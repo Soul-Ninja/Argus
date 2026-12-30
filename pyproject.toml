@@ -17,6 +17,7 @@ dependencies = [
 argus-demo = "argus_worker.demo:main"
 argus-db = "argus_worker.devdb:main"
 argus-worker = "argus_worker.jobs:main"
+qa-eval = "evals.run:main"
 
 [tool.fastapi]
 entrypoint = "argus_api.main:app"
@@ -32,7 +33,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["services/api/argus_api", "services/worker/argus_worker", "fixtures/demo_store"]
+packages = ["services/api/argus_api", "services/worker/argus_worker", "fixtures/demo_store", "tests/evals"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

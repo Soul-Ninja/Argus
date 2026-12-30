@@ -96,8 +96,10 @@ class ScrollsSmoothly:
 
 
 @dataclass(frozen=True)
-class Accessible:
-    aspect: str  # names, keyboard or focus
+class PageCheck:
+    """Something that should hold on any page. `aspect` starts the case key."""
+
+    aspect: str
     source: str
 
     def __str__(self) -> str:
@@ -105,10 +107,16 @@ class Accessible:
             "names": "a name on every control and image",
             "keyboard": "every control reachable with the Tab key",
             "focus": "a visible change on the focused control",
+            "images": "every image loaded",
+            "covered": "no control hidden behind something else",
+            "clipped": "no text cut off",
+            "shift": "content that stays in place while loading",
+            "speed": "a prompt answer from the server",
+            "interaction": "menus that open without freezing the page",
         }[self.aspect]
 
 
-Expectation = Visible | Responds | FitsViewport | ScrollsSmoothly | Accessible
+Expectation = Visible | Responds | FitsViewport | ScrollsSmoothly | PageCheck
 
 
 @dataclass(frozen=True)
@@ -215,7 +223,7 @@ def group_findings(results: list[CaseResult]) -> list[Finding]:
             )
         )
         # A shared header repeats its fault on every page, and names the same controls each time.
-        place = evidence.reason if case.category is Category.ACCESSIBILITY else case.page
+        place = evidence.reason if isinstance(case.expected, PageCheck) else case.page
         signature = (place, str(case.expected), failed, tuple(evidence.alerts))
         finding = findings.get(signature)
         if finding is None:

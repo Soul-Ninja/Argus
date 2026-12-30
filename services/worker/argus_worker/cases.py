@@ -39,5 +39,6 @@ def select_cases(report: dict, keys: list[str], target: Target = DEMO_STORE) -> 
     unreachable = [p["url"] for p in pages if p["status"] == "unreachable"]
     # A retest records its pages as selected, and its own cases can be retested in turn.
     loaded += [p["url"] for p in pages if p["status"] == "selected"]
-    known = {c.key: c for c in plan_cases(target, loaded, unreachable)}
+    menus = dict.fromkeys(loaded, target.viewports)  # The caller has checked that the parent had these keys
+    known = {c.key: c for c in plan_cases(target, loaded, unreachable, menus)}
     return [known[key] for key in keys]

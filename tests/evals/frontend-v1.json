@@ -1,0 +1,21 @@
+{
+  "suite": "frontend-v1",
+  "note": "Expected answers. Only the scorer reads this file. A finding counts when its page, kind of check and symptom all match.",
+  "seeds": [
+    {"id": "order-error", "group": "functional", "page": "/order", "kinds": ["journey"], "symptom": "POST /order 500", "fault": "Placing an order returns a server error"},
+    {"id": "silent-subscribe", "group": "functional", "page": "/newsletter", "kinds": ["journey"], "symptom": "You are subscribed", "fault": "Subscribing gives no confirmation"},
+    {"id": "empty-search", "group": "functional", "page": "/search", "kinds": ["journey"], "symptom": "Results", "fault": "A known product is not found"},
+    {"id": "dead-link", "group": "functional", "page": "/guides/caer", "kinds": ["loads"], "symptom": "404", "fault": "A guide link leads to a missing page"},
+    {"id": "broken-image", "group": "functional", "page": "/gallery", "kinds": ["images", "loads"], "symptom": "image|bnech", "fault": "The gallery picture does not load"},
+    {"id": "scroll-handler", "group": "performance", "page": "/journal", "kinds": ["scroll"], "symptom": "blocked the page", "fault": "A scroll handler blocks for 120 ms"},
+    {"id": "busy-timer", "group": "performance", "page": "/live", "kinds": ["scroll"], "symptom": "blocked the page", "fault": "A timer blocks for 150 ms four times a second"},
+    {"id": "slow-click", "group": "performance", "page": "/details", "kinds": ["interaction"], "symptom": "click|press|respond", "fault": "A button freezes the page for 900 ms"},
+    {"id": "late-banner", "group": "performance", "page": "/offers", "kinds": ["shift", "scroll"], "symptom": "shift|moved", "fault": "A late banner pushes the text down"},
+    {"id": "slow-page", "group": "performance", "page": "/stock", "kinds": ["speed", "loads"], "symptom": "slow|took|seconds", "fault": "The page takes three seconds to answer"},
+    {"id": "wide-banner", "group": "layout", "page": "/visit", "kinds": ["fits"], "symptom": "Open house", "fault": "A fixed-width notice is wider than a phone"},
+    {"id": "wide-table", "group": "layout", "page": "/sizes", "kinds": ["fits"], "symptom": "wider than its", "fault": "A table pushes the page sideways"},
+    {"id": "long-code", "group": "layout", "page": "/warranty", "kinds": ["fits"], "symptom": "WORKSHOP", "fault": "A long code runs off the page"},
+    {"id": "covered-button", "group": "layout", "page": "/pickup", "kinds": ["overlap", "covered"], "symptom": "Choose a time", "fault": "A notice covers a button"},
+    {"id": "clipped-text", "group": "layout", "page": "/returns", "kinds": ["clipped"], "symptom": "cut|clip|hidden", "fault": "The returns text is cut off"}
+  ]
+}

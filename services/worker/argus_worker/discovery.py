@@ -36,6 +36,7 @@ class PageEntry:
     status: str = "queued"  # then loaded, unreachable, redirected, not_visited or not_deployed
     reason: str | None = None
     aliases: list[str] = field(default_factory=list)
+    menus: list[str] = field(default_factory=list)  # Viewports in which something could be opened
 
 
 @dataclass
@@ -158,7 +159,7 @@ def _visit(
             return [new] if new else []
         entry.status = "loaded"
         try:
-            return _explore(page, runner.base_url, inventory, entry, planner, limit)
+            return _explore(page, runner.base_url, inventory, entry, viewport, planner, limit)
         except Error:
             inventory.truncated.append(f"Exploring {entry.url} on {viewport} stopped early")
             return []
@@ -167,7 +168,7 @@ def _visit(
 
 
 def _explore(
-    page: Page, base_url: str, inventory: Inventory, entry: PageEntry, planner: Planner, limit: int
+    page: Page, base_url: str, inventory: Inventory, entry: PageEntry, viewport: str, planner: Planner, limit: int
 ) -> list[str]:
     found: list[str] = []
     pressed: list[Control] = []
@@ -198,6 +199,8 @@ def _explore(
         pressed.append(control)
         try:
             page.locator(CONTROLS).nth(control.index).click(timeout=ACTION_TIMEOUT_MS)
+            if viewport not in entry.menus:
+                entry.menus.append(viewport)
         except TimeoutError:
             inventory.notes.append(f'Could not press "{control.name}" on {entry.url}')
     return found

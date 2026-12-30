@@ -33,6 +33,7 @@ These commands work now.
 | corepack pnpm exec playwright test --config services/worker/spec_runner [NAME] | Run saved specs against ARGUS_BASE_URL, by default the demo store on port 8000 |
 | uv run argus-db start or stop | Manage a private PostgreSQL in .data for development |
 | uv run argus-worker [--no-container] | Run queued tests, each in a container. Builds the image when needed. The option uses a browser on this computer, for demo stores without Docker |
+| uv run qa-eval --suite frontend-v1 [--runs N] [--out FILE] | Measure accuracy on 15 seeded pages and their clean twins. Exits 0 when every run meets the recall target. Leave the computer idle while it runs |
 | uv run fastapi run --host 127.0.0.1 | Serve the API on port 8000 |
 | corepack pnpm --dir apps/web build, then start | Serve the dashboard on http://127.0.0.1:3000. It needs the database, worker and API running |
 | corepack pnpm --dir apps/web dev | Serve the dashboard with live reload |
@@ -45,7 +46,6 @@ The following are command contracts to implement with the corresponding manifest
 | Proposed root command | Expected behavior |
 | --- | --- |
 | docker compose up --build | Start local demos, database, API, worker and web in containers |
-| uv run qa-eval --suite frontend-v1 | Produce versioned benchmark results |
 
 ## Build order
 
@@ -85,7 +85,7 @@ The dashboard acceptance tests are tests/test_dashboard.py. They build the dashb
 
 Implement read-only GitHub selection and route hints. Exercise missing permissions and commit mismatch. Run the benchmark, document measured results, deploy with quotas and record a short demo.
 
-**Status** — The backend for the read-only GitHub connection works against a stand-in for GitHub. It has not been used with a real GitHub App yet, and the dashboard has no controls for it. Accessibility checks run on every page, so the repaired demo store now passes within scope. The benchmark, deployment and recorded demo are not started.
+**Status** — The backend for the read-only GitHub connection works against a stand-in for GitHub. It has not been used with a real GitHub App yet, and the dashboard has no controls for it. Accessibility checks run on every page, so the repaired demo store now passes within scope. The benchmark runs with uv run qa-eval, and its results and limits are in TESTING.md. Deployment and the recorded demo are not started.
 
 To set up GitHub, register a GitHub App with the callback http://127.0.0.1:3000/v1/github/callback, repository permissions Contents and Metadata set to read-only, and webhooks off. Install it on chosen repositories only. Create a client secret and a private key, keep the key file outside the repository, and set GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET, GITHUB_APP_SLUG and GITHUB_APP_PRIVATE_KEY_FILE for the API process only. Without them everything else works.
 

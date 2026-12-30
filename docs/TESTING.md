@@ -24,6 +24,17 @@ Accessibility has three cases per page. They do not certify compliance.
 
 A page with more than 300 stops, or one that stops responding, is inconclusive. Frames are not tested. The same fault with the same controls on several pages is one finding.
 
+Six more cases hold for any page. Their limits come from web.dev guidance, not from the owner.
+
+- **Speed**, on desktop. The server answers within 1.8 seconds. One prompt answer passes. A slow one is measured three times and the median counts. Minor.
+- **Shift**, on both viewports. Content moving in the first two seconds after loading scores at most 0.1. Minor.
+- **Images**, on desktop. Every visible image that has finished loading has a picture. Lazy images that have not loaded are not judged. Minor.
+- **Clipped**, on both viewports. No whole line of text lies below the edge of a box that cannot be scrolled. Line clamps, and boxes beside a control that expands them, are deliberate. Minor.
+- **Covered**, on both viewports. Some part of each control can be pressed once it is scrolled into view. A floating bar with its own button, such as a cookie notice, can be put away and is ignored. Major.
+- **Interaction**, where discovery opened something. Closed menus and disclosures open without freezing the page for over 500 ms. Other buttons are never pressed, because nothing says they are safe. Minor.
+
+Checks that only look at a page share one visit while they pass. A failure always gets its own replay in a new browser context. Keyboard, focus, interaction, scroll and journey cases never share.
+
 Record retries as attempts. Count each case once. Mark unstable cases inconclusive and retain all attempts. Group related failures by symptom and supporting evidence. Never equate failed case count with unique bugs.
 
 ## Proposed scoring v1
@@ -68,4 +79,27 @@ Ten pages, nine fully checked. Of 24 planned cases, 18 pass, 2 fail and 4 are bl
 
 Maintain 15 seeded pages with five performance faults, five functional or request-related faults and five layout faults. Pair each with a clean control. Keep expected labels outside agent input. Match findings by page, trigger and symptom once per seed. Run three times per profile and report per-run results and variability.
 
-Target recall ≥85% (at least 13 of 15 seeds in a single full suite). Report false-positive rate as clean controls incorrectly flagged / clean controls tested. Also publish missed controls, unsupported findings, runtime, token usage and cost. Retain versioned fixtures and raw counts. Benchmark targets are unmeasured until executed.
+Target recall ≥85% (at least 13 of 15 seeds in a single full suite). Report false-positive rate as clean controls incorrectly flagged / clean controls tested. Also publish missed controls, unsupported findings, runtime, token usage and cost. Retain versioned fixtures and raw counts.
+
+## Measured results, frontend-v1
+
+Measured on 2026-12-30 with Chromium from Playwright 1.65.2 on one Windows laptop, three runs each. Full records are in tests/evals/results.
+
+| | Baseline | With page checks |
+| --- | --- | --- |
+| Seeds found, every run | 9 of 15 (60%) | 14 of 15 (93%) |
+| Clean pages flagged | 0 of 15 | 0 of 15 |
+| Unsupported findings | 0 | 0 |
+| Minutes per run, both builds | 7.8 to 8.4 | 10.0 to 10.6 |
+| Model tokens and cost | 0 | 0 |
+
+The baseline missed a broken image, a button that freezes the page, a late banner, a slow answer, a covered button and clipped text. The page checks still miss the freezing button, because it is not marked as a menu and Argus does not press buttons of unknown effect.
+
+Read these numbers with their conditions.
+
+- The page checks were written after the baseline showed what was missed, by the same author as the benchmark. The site and labels did not change between the two measurements, but the second score is a development result, not an independent one. Between them, a trial found 13 of 15, and the shift check was then extended to phones because of it.
+- Three of the five functional seeds were found through journeys that the owner declares. A website tested without declared journeys would not reveal them. All pages also had a declared scroll budget.
+- The site is small, synthetic and served locally on the host, not in the container. Real websites are larger and noisier, so expect lower recall and some false alarms.
+- Fifteen clean pages with none flagged does not show a zero false-positive rate. With so few pages, the true rate could be near 20%.
+
+A fairer second suite needs pages written by someone who does not know the checks.

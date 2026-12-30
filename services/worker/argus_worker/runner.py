@@ -9,15 +9,15 @@ import re
 import statistics
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import BrowserContext, Error, Page, Response, TimeoutError, sync_playwright
 
-from . import accessibility
+from . import accessibility, page_checks
 from .policy import request_violation
 from .records import (
-    Accessible,
     Action,
     ActionRecord,
     Attempt,
@@ -28,6 +28,7 @@ from .records import (
     Fill,
     FitsViewport,
     Goto,
+    PageCheck,
     RequestRecord,
     Responds,
     ScrollsSmoothly,
@@ -96,6 +97,24 @@ def file_stem(key: str) -> str:
     return f"{slug[:80]}-{hashlib.sha256(key.encode()).hexdigest()[:6]}"
 
 
+@dataclass
+class _Loaded:
+    """A page that has only been looked at, so the next check of it needs no new visit."""
+
+    place: tuple[str, str]
+    context: BrowserContext
+    page: Page
+    response: Response | None
+    attempt: Attempt  # The one whose lists the page's events still fill
+    crashed: list[bool]
+
+
+def _only_looks(case: Case) -> bool:
+    looks = isinstance(case.expected, Responds | FitsViewport) or (
+        isinstance(case.expected, PageCheck) and case.expected.aspect not in ("keyboard", "focus", "interaction"))
+    return looks and case.steps == (Goto(case.page),)
+
+
 class Runner:
     """Owns one browser. Every attempt gets a fresh context, and a crashed browser is replaced."""
 
@@ -110,6 +129,7 @@ class Runner:
         self.reset = reset
         self.evidence_dir = evidence_dir
         self._browser = None
+        self._loaded: _Loaded | None = None
 
     def __enter__(self) -> "Runner":
         self._playwright = sync_playwright().start()
@@ -120,6 +140,7 @@ class Runner:
         self._playwright.stop()
 
     def _stop_browser(self) -> None:
+        self._loaded = None
         browser, self._browser = self._browser, None
         if browser and browser.is_connected():
             browser.close()
@@ -191,19 +212,33 @@ class Runner:
 
     def _attempt(self, number: int, case: Case) -> Attempt:
         attempt = Attempt(number, AttemptResult.RUNNER_ERROR, "The attempt did not finish")
-        try:
-            self.reset()
-        except Exception as error:
-            attempt.result = AttemptResult.PREREQUISITE_MISSING
-            attempt.reason = f"The fixture could not be reset ({type(error).__name__})"
-            return attempt
+        kept, self._loaded = self._loaded, None
+        share = number == 1 and _only_looks(case)
+        if kept and not (share and kept.place == (case.page, case.viewport) and not kept.crashed
+                         and kept.context.browser.is_connected()):
+            self.close(kept.context)
+            kept = None
+        if not kept:
+            try:
+                self.reset()
+            except Exception as error:
+                attempt.result = AttemptResult.PREREQUISITE_MISSING
+                attempt.reason = f"The fixture could not be reset ({type(error).__name__})"
+                return attempt
         try:
             attempt.browser_version = self._start_browser().version
-            context, attempt.blocked_requests = self.new_context(case.viewport, writes=case.writes)
+            loaded = kept or self._open(case, attempt)
+            if kept:
+                for name in ("actions", "requests", "page_errors", "blocked_requests"):
+                    setattr(attempt, name, list(getattr(kept.attempt, name)))
             try:
-                self._observe(context, attempt, case)
+                self._observe(loaded, attempt, case, opened=kept is not None)
             finally:
-                self.close(context)
+                # Looking for covered controls scrolls the page, which can load and move things.
+                if share and attempt.result is AttemptResult.SATISFIED and case.key.split(":")[0] != "covered":
+                    self._loaded = loaded
+                else:
+                    self.close(loaded.context)
         except Exception as error:
             # Anything unexpected here is our failure, never evidence about the site.
             attempt.result = AttemptResult.RUNNER_ERROR
@@ -212,8 +247,13 @@ class Runner:
             self._stop_browser()
         return attempt
 
-    def _observe(self, context: BrowserContext, attempt: Attempt, case: Case) -> None:
-        page = context.new_page()
+    def _open(self, case: Case, attempt: Attempt) -> _Loaded:
+        context, attempt.blocked_requests = self.new_context(case.viewport, writes=case.writes)
+        try:
+            page = context.new_page()
+        except Error:
+            self.close(context)
+            raise
         crashed: list[bool] = []
 
         def record(request, status: int | None) -> None:
@@ -223,9 +263,13 @@ class Runner:
         page.on("pageerror", lambda error: attempt.page_errors.append(_sanitize(error.message, case)))
         page.on("response", lambda response: record(response.request, response.status))
         page.on("requestfailed", lambda request: record(request, None))
+        return _Loaded((case.page, case.viewport), context, page, None, attempt, crashed)
 
-        attempt.result, attempt.reason = _judge(page, attempt, case, self.base_url)
-        if crashed or not context.browser.is_connected():
+    def _observe(self, loaded: _Loaded, attempt: Attempt, case: Case, *, opened: bool) -> None:
+        page = loaded.page
+        failure = None if opened else _act(loaded, attempt, case, self.base_url)
+        attempt.result, attempt.reason = failure or _judge(page, attempt, case, loaded.response)
+        if loaded.crashed or not loaded.context.browser.is_connected():
             attempt.result, attempt.reason = AttemptResult.RUNNER_ERROR, "The browser crashed"
             return
         if attempt.blocked_requests and attempt.result is not AttemptResult.SATISFIED:
@@ -261,14 +305,14 @@ def _alerts(page: Page, case: Case) -> list[str]:
     return texts
 
 
-def _judge(page: Page, attempt: Attempt, case: Case, base_url: str) -> tuple[AttemptResult, str]:
-    start = time.monotonic()
-    response: Response | None = None
+def _act(loaded: _Loaded, attempt: Attempt, case: Case, base_url: str) -> tuple[AttemptResult, str] | None:
+    """Perform the steps. Returns why they could not be completed, or None."""
+    start, page = time.monotonic(), loaded.page
     for index, action in enumerate(case.steps, 1):
         began = time.monotonic()
         failure = None
         try:
-            response = _perform(page, action, base_url) or response
+            loaded.response = _perform(page, action, base_url) or loaded.response
         except TimeoutError:
             failure = AttemptResult.INTERACTION_FAILED, f"Could not complete: {_describe(action)}"
         except Error as error:
@@ -286,7 +330,10 @@ def _judge(page: Page, attempt: Attempt, case: Case, base_url: str) -> tuple[Att
         )
         if failure:
             return failure
+    return None
 
+
+def _judge(page: Page, attempt: Attempt, case: Case, response: Response | None) -> tuple[AttemptResult, str]:
     match case.expected:
         case Visible(role, name, within_ms):
             try:
@@ -303,8 +350,10 @@ def _judge(page: Page, attempt: Attempt, case: Case, base_url: str) -> tuple[Att
             return _judge_width(page, case)
         case ScrollsSmoothly():
             return _judge_scroll(page, attempt, case.expected)
-        case Accessible(aspect):
+        case PageCheck("names" | "keyboard" | "focus" as aspect):
             return _judge_accessibility(page, case, aspect)
+        case PageCheck(aspect):
+            return _judge_page(page, attempt, case, aspect)
     raise TypeError(f"Unsupported expectation {type(case.expected).__name__}")
 
 
@@ -341,11 +390,56 @@ def _judge_accessibility(page: Page, case: Case, aspect: str) -> tuple[AttemptRe
             }[aspect]
     except TimeoutError:
         return AttemptResult.METRIC_UNAVAILABLE, "The page stopped responding while its controls were checked"
+    return _listed(wrong, problem, case)
+
+
+def _listed(wrong: list[str], problem: str, case: Case) -> tuple[AttemptResult, str]:
     if not wrong:
         return AttemptResult.SATISFIED, f"The page has {case.expected}"
     shown = ", ".join(_sanitize(name, case) for name in wrong[: accessibility.MAX_NAMED])
     more = f" and {len(wrong) - accessibility.MAX_NAMED} more" if len(wrong) > accessibility.MAX_NAMED else ""
     return AttemptResult.CONTRADICTED, f"{problem}: {shown}{more}"
+
+
+def _judge_page(page: Page, attempt: Attempt, case: Case, aspect: str) -> tuple[AttemptResult, str]:
+    try:
+        match aspect:
+            case "images":
+                return _listed(read(page, page_checks.IMAGES)["wrong"], "Did not load", case)
+            case "covered":
+                return _listed(read(page, page_checks.COVERED)["wrong"], "Covered by something else", case)
+            case "clipped":
+                return _listed(read(page, page_checks.CLIPPED)["wrong"], "Text is cut off in", case)
+            case "shift":
+                total = read(page, page_checks.SHIFT, page_checks.SETTLE_MS, timeout=PROBE_TIMEOUT_MS)["total"]
+                attempt.measurements.append({"layout_shift": round(total, 3)})
+                compared = "over" if total > page_checks.SHIFT_LIMIT else "within"
+                return (_result(total > page_checks.SHIFT_LIMIT),
+                        f"Content moved by a shift score of {total:.2f}, {compared} the limit of {page_checks.SHIFT_LIMIT}")
+            case "speed":
+                return _judge_speed(page, attempt)
+            case "interaction":
+                from .discovery import _observe
+
+                slow = page_checks.slow_menus(page, read, lambda p, n: _observe(p, page.url, n))
+                attempt.measurements += [{"freeze_ms": round(ms)} for _, ms in slow]
+                return _listed([f'"{name}"' for name, _ in slow], f"Froze for over {page_checks.FREEZE_MS} ms when opened", case)
+    except TimeoutError:
+        return AttemptResult.METRIC_UNAVAILABLE, "The page stopped responding while it was checked"
+    raise ValueError(f"Unknown page check {aspect}")
+
+
+def _judge_speed(page: Page, attempt: Attempt) -> tuple[AttemptResult, str]:
+    url, limit = page.url, page_checks.ANSWER_MS
+    for index in range(3):
+        if index:
+            page.goto("about:blank", timeout=ACTION_TIMEOUT_MS)
+            page.goto(url, timeout=ACTION_TIMEOUT_MS)
+        attempt.measurements.append({"answer_ms": round(read(page, page_checks.ANSWER)["ms"])})
+        if index == 0 and attempt.measurements[0]["answer_ms"] <= limit:
+            break  # One prompt answer is enough. A slow one needs a median
+    median = statistics.median(m["answer_ms"] for m in attempt.measurements)
+    return _result(median > limit), f"The server took {median / 1000:.1f} s to answer (limit {limit / 1000} s, lab reading)"
 
 
 def _judge_scroll(page: Page, attempt: Attempt, expected: ScrollsSmoothly) -> tuple[AttemptResult, str]:

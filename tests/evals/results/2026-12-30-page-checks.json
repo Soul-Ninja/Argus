@@ -1,0 +1,699 @@
+{
+  "suite": "frontend-v1",
+  "measured": "2026-12-30",
+  "playwright": "1.65.2",
+  "system": "Windows AMD64",
+  "summary": {
+    "recall_lowest": 0.9333333333333333,
+    "recall_highest": 0.9333333333333333,
+    "target_recall": 0.85,
+    "target_met": true,
+    "times_found": {
+      "order-error": 3,
+      "silent-subscribe": 3,
+      "empty-search": 3,
+      "dead-link": 3,
+      "broken-image": 3,
+      "scroll-handler": 3,
+      "busy-timer": 3,
+      "slow-click": 0,
+      "late-banner": 3,
+      "slow-page": 3,
+      "wide-banner": 3,
+      "wide-table": 3,
+      "long-code": 3,
+      "covered-button": 3,
+      "clipped-text": 3
+    },
+    "false_positive_rates": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "unsupported_findings": [
+      0,
+      0,
+      0
+    ],
+    "seconds": [
+      635.9,
+      602.9,
+      610.5
+    ],
+    "model_tokens": 0,
+    "model_cost": 0
+  },
+  "runs": [
+    {
+      "found": [
+        "order-error",
+        "silent-subscribe",
+        "empty-search",
+        "dead-link",
+        "broken-image",
+        "scroll-handler",
+        "busy-timer",
+        "late-banner",
+        "slow-page",
+        "wide-banner",
+        "wide-table",
+        "long-code",
+        "covered-button",
+        "clipped-text"
+      ],
+      "missed": [
+        "slow-click"
+      ],
+      "recall": 0.9333333333333333,
+      "unsupported": [],
+      "controls_tested": 15,
+      "controls_flagged": [],
+      "controls_not_tested": [],
+      "false_positive_rate": 0.0,
+      "other_pages_flagged": [],
+      "seeded": {
+        "findings": [
+          {
+            "pages": [
+              "/order"
+            ],
+            "kinds": [
+              "journey"
+            ],
+            "symptom": "Expected heading \"Order received\" within 3000 ms, but it did not appear. Failed requests: POST /order 500"
+          },
+          {
+            "pages": [
+              "/newsletter"
+            ],
+            "kinds": [
+              "journey"
+            ],
+            "symptom": "Expected heading \"You are subscribed\" within 3000 ms, but it did not appear"
+          },
+          {
+            "pages": [
+              "/search"
+            ],
+            "kinds": [
+              "journey"
+            ],
+            "symptom": "Expected heading \"Results\" within 3000 ms, but it did not appear"
+          },
+          {
+            "pages": [
+              "/gallery"
+            ],
+            "kinds": [
+              "images"
+            ],
+            "symptom": "Did not load: img \"The workshop bench\". Failed requests: GET /images/bnech.svg 404"
+          },
+          {
+            "pages": [
+              "/journal"
+            ],
+            "kinds": [
+              "scroll"
+            ],
+            "symptom": "Scrolling blocked the page for 360 ms, over the 300 ms budget (lab median of 3)"
+          },
+          {
+            "pages": [
+              "/live"
+            ],
+            "kinds": [
+              "scroll"
+            ],
+            "symptom": "Scrolling blocked the page for 750 ms, over the 300 ms budget (lab median of 3)"
+          },
+          {
+            "pages": [
+              "/offers"
+            ],
+            "kinds": [
+              "shift"
+            ],
+            "symptom": "Content moved by a shift score of 0.18, over the limit of 0.1"
+          },
+          {
+            "pages": [
+              "/stock"
+            ],
+            "kinds": [
+              "speed"
+            ],
+            "symptom": "The server took 3.0 s to answer (limit 1.8 s, lab reading)"
+          },
+          {
+            "pages": [
+              "/visit"
+            ],
+            "kinds": [
+              "fits"
+            ],
+            "symptom": "The page is 281 px wider than its 375 px viewport. The widest element is p \"Open house every Saturday\""
+          },
+          {
+            "pages": [
+              "/sizes"
+            ],
+            "kinds": [
+              "fits"
+            ],
+            "symptom": "The page is 9 px wider than its 1440 px viewport. The widest element is table \"Column 1 value\tColumn 2 value\tColumn 3 value\tColumn 4 value\""
+          },
+          {
+            "pages": [
+              "/warranty"
+            ],
+            "kinds": [
+              "fits"
+            ],
+            "symptom": "The page is 1069 px wider than its 1440 px viewport. The widest element is span \"WORKSHOPWORKSHOPWORKSHOPWORKSHOPWORKSHOPWORKSHOPWORKSHOPWORK\""
+          },
+          {
+            "pages": [
+              "/pickup"
+            ],
+            "kinds": [
+              "covered"
+            ],
+            "symptom": "Covered by something else: button \"Choose a time\""
+          },
+          {
+            "pages": [
+              "/returns"
+            ],
+            "kinds": [
+              "clipped"
+            ],
+            "symptom": "Text is cut off in: div \"Paragraph 1. The workshop is open on weekdays and every orde\""
+          },
+          {
+            "pages": [
+              "/guides/caer"
+            ],
+            "kinds": [
+              "loads"
+            ],
+            "symptom": "The page responded with HTTP 404. Failed requests: GET /guides/caer 404"
+          }
+        ],
+        "tested": [
+          "/",
+          "/details",
+          "/gallery",
+          "/guides",
+          "/guides/caer",
+          "/journal",
+          "/live",
+          "/newsletter",
+          "/offers",
+          "/order",
+          "/pickup",
+          "/returns",
+          "/search",
+          "/sizes",
+          "/stock",
+          "/visit",
+          "/warranty"
+        ],
+        "outcomes": {
+          "pass": 244,
+          "fail": 24,
+          "inconclusive": 26,
+          "blocked": 0,
+          "error": 0
+        },
+        "interrupted": null,
+        "seconds": 397.0
+      },
+      "clean": {
+        "findings": [],
+        "tested": [
+          "/",
+          "/details",
+          "/gallery",
+          "/guides",
+          "/guides/care",
+          "/journal",
+          "/live",
+          "/newsletter",
+          "/offers",
+          "/order",
+          "/pickup",
+          "/returns",
+          "/search",
+          "/sizes",
+          "/stock",
+          "/visit",
+          "/warranty"
+        ],
+        "outcomes": {
+          "pass": 284,
+          "fail": 0,
+          "inconclusive": 24,
+          "blocked": 0,
+          "error": 0
+        },
+        "interrupted": null,
+        "seconds": 238.9
+      }
+    },
+    {
+      "found": [
+        "order-error",
+        "silent-subscribe",
+        "empty-search",
+        "dead-link",
+        "broken-image",
+        "scroll-handler",
+        "busy-timer",
+        "late-banner",
+        "slow-page",
+        "wide-banner",
+        "wide-table",
+        "long-code",
+        "covered-button",
+        "clipped-text"
+      ],
+      "missed": [
+        "slow-click"
+      ],
+      "recall": 0.9333333333333333,
+      "unsupported": [],
+      "controls_tested": 15,
+      "controls_flagged": [],
+      "controls_not_tested": [],
+      "false_positive_rate": 0.0,
+      "other_pages_flagged": [],
+      "seeded": {
+        "findings": [
+          {
+            "pages": [
+              "/order"
+            ],
+            "kinds": [
+              "journey"
+            ],
+            "symptom": "Expected heading \"Order received\" within 3000 ms, but it did not appear. Failed requests: POST /order 500"
+          },
+          {
+            "pages": [
+              "/newsletter"
+            ],
+            "kinds": [
+              "journey"
+            ],
+            "symptom": "Expected heading \"You are subscribed\" within 3000 ms, but it did not appear"
+          },
+          {
+            "pages": [
+              "/search"
+            ],
+            "kinds": [
+              "journey"
+            ],
+            "symptom": "Expected heading \"Results\" within 3000 ms, but it did not appear"
+          },
+          {
+            "pages": [
+              "/gallery"
+            ],
+            "kinds": [
+              "images"
+            ],
+            "symptom": "Did not load: img \"The workshop bench\". Failed requests: GET /images/bnech.svg 404"
+          },
+          {
+            "pages": [
+              "/journal"
+            ],
+            "kinds": [
+              "scroll"
+            ],
+            "symptom": "Scrolling blocked the page for 360 ms, over the 300 ms budget (lab median of 3)"
+          },
+          {
+            "pages": [
+              "/live"
+            ],
+            "kinds": [
+              "scroll"
+            ],
+            "symptom": "Scrolling blocked the page for 750 ms, over the 300 ms budget (lab median of 3)"
+          },
+          {
+            "pages": [
+              "/offers"
+            ],
+            "kinds": [
+              "shift"
+            ],
+            "symptom": "Content moved by a shift score of 0.18, over the limit of 0.1"
+          },
+          {
+            "pages": [
+              "/stock"
+            ],
+            "kinds": [
+              "speed"
+            ],
+            "symptom": "The server took 3.0 s to answer (limit 1.8 s, lab reading)"
+          },
+          {
+            "pages": [
+              "/visit"
+            ],
+            "kinds": [
+              "fits"
+            ],
+            "symptom": "The page is 281 px wider than its 375 px viewport. The widest element is p \"Open house every Saturday\""
+          },
+          {
+            "pages": [
+              "/sizes"
+            ],
+            "kinds": [
+              "fits"
+            ],
+            "symptom": "The page is 9 px wider than its 1440 px viewport. The widest element is table \"Column 1 value\tColumn 2 value\tColumn 3 value\tColumn 4 value\""
+          },
+          {
+            "pages": [
+              "/warranty"
+            ],
+            "kinds": [
+              "fits"
+            ],
+            "symptom": "The page is 1069 px wider than its 1440 px viewport. The widest element is span \"WORKSHOPWORKSHOPWORKSHOPWORKSHOPWORKSHOPWORKSHOPWORKSHOPWORK\""
+          },
+          {
+            "pages": [
+              "/pickup"
+            ],
+            "kinds": [
+              "covered"
+            ],
+            "symptom": "Covered by something else: button \"Choose a time\""
+          },
+          {
+            "pages": [
+              "/returns"
+            ],
+            "kinds": [
+              "clipped"
+            ],
+            "symptom": "Text is cut off in: div \"Paragraph 1. The workshop is open on weekdays and every orde\""
+          },
+          {
+            "pages": [
+              "/guides/caer"
+            ],
+            "kinds": [
+              "loads"
+            ],
+            "symptom": "The page responded with HTTP 404. Failed requests: GET /guides/caer 404"
+          }
+        ],
+        "tested": [
+          "/",
+          "/details",
+          "/gallery",
+          "/guides",
+          "/guides/caer",
+          "/journal",
+          "/live",
+          "/newsletter",
+          "/offers",
+          "/order",
+          "/pickup",
+          "/returns",
+          "/search",
+          "/sizes",
+          "/stock",
+          "/visit",
+          "/warranty"
+        ],
+        "outcomes": {
+          "pass": 245,
+          "fail": 24,
+          "inconclusive": 25,
+          "blocked": 0,
+          "error": 0
+        },
+        "interrupted": null,
+        "seconds": 370.0
+      },
+      "clean": {
+        "findings": [],
+        "tested": [
+          "/",
+          "/details",
+          "/gallery",
+          "/guides",
+          "/guides/care",
+          "/journal",
+          "/live",
+          "/newsletter",
+          "/offers",
+          "/order",
+          "/pickup",
+          "/returns",
+          "/search",
+          "/sizes",
+          "/stock",
+          "/visit",
+          "/warranty"
+        ],
+        "outcomes": {
+          "pass": 284,
+          "fail": 0,
+          "inconclusive": 24,
+          "blocked": 0,
+          "error": 0
+        },
+        "interrupted": null,
+        "seconds": 232.9
+      }
+    },
+    {
+      "found": [
+        "order-error",
+        "silent-subscribe",
+        "empty-search",
+        "dead-link",
+        "broken-image",
+        "scroll-handler",
+        "busy-timer",
+        "late-banner",
+        "slow-page",
+        "wide-banner",
+        "wide-table",
+        "long-code",
+        "covered-button",
+        "clipped-text"
+      ],
+      "missed": [
+        "slow-click"
+      ],
+      "recall": 0.9333333333333333,
+      "unsupported": [],
+      "controls_tested": 15,
+      "controls_flagged": [],
+      "controls_not_tested": [],
+      "false_positive_rate": 0.0,
+      "other_pages_flagged": [],
+      "seeded": {
+        "findings": [
+          {
+            "pages": [
+              "/order"
+            ],
+            "kinds": [
+              "journey"
+            ],
+            "symptom": "Expected heading \"Order received\" within 3000 ms, but it did not appear. Failed requests: POST /order 500"
+          },
+          {
+            "pages": [
+              "/newsletter"
+            ],
+            "kinds": [
+              "journey"
+            ],
+            "symptom": "Expected heading \"You are subscribed\" within 3000 ms, but it did not appear"
+          },
+          {
+            "pages": [
+              "/search"
+            ],
+            "kinds": [
+              "journey"
+            ],
+            "symptom": "Expected heading \"Results\" within 3000 ms, but it did not appear"
+          },
+          {
+            "pages": [
+              "/gallery"
+            ],
+            "kinds": [
+              "images"
+            ],
+            "symptom": "Did not load: img \"The workshop bench\". Failed requests: GET /images/bnech.svg 404"
+          },
+          {
+            "pages": [
+              "/journal"
+            ],
+            "kinds": [
+              "scroll"
+            ],
+            "symptom": "Scrolling blocked the page for 360 ms, over the 300 ms budget (lab median of 3)"
+          },
+          {
+            "pages": [
+              "/live"
+            ],
+            "kinds": [
+              "scroll"
+            ],
+            "symptom": "Scrolling blocked the page for 750 ms, over the 300 ms budget (lab median of 3)"
+          },
+          {
+            "pages": [
+              "/offers"
+            ],
+            "kinds": [
+              "shift"
+            ],
+            "symptom": "Content moved by a shift score of 0.18, over the limit of 0.1"
+          },
+          {
+            "pages": [
+              "/stock"
+            ],
+            "kinds": [
+              "speed"
+            ],
+            "symptom": "The server took 3.0 s to answer (limit 1.8 s, lab reading)"
+          },
+          {
+            "pages": [
+              "/visit"
+            ],
+            "kinds": [
+              "fits"
+            ],
+            "symptom": "The page is 281 px wider than its 375 px viewport. The widest element is p \"Open house every Saturday\""
+          },
+          {
+            "pages": [
+              "/sizes"
+            ],
+            "kinds": [
+              "fits"
+            ],
+            "symptom": "The page is 9 px wider than its 1440 px viewport. The widest element is table \"Column 1 value\tColumn 2 value\tColumn 3 value\tColumn 4 value\""
+          },
+          {
+            "pages": [
+              "/warranty"
+            ],
+            "kinds": [
+              "fits"
+            ],
+            "symptom": "The page is 1069 px wider than its 1440 px viewport. The widest element is span \"WORKSHOPWORKSHOPWORKSHOPWORKSHOPWORKSHOPWORKSHOPWORKSHOPWORK\""
+          },
+          {
+            "pages": [
+              "/pickup"
+            ],
+            "kinds": [
+              "covered"
+            ],
+            "symptom": "Covered by something else: button \"Choose a time\""
+          },
+          {
+            "pages": [
+              "/returns"
+            ],
+            "kinds": [
+              "clipped"
+            ],
+            "symptom": "Text is cut off in: div \"Paragraph 1. The workshop is open on weekdays and every orde\""
+          },
+          {
+            "pages": [
+              "/guides/caer"
+            ],
+            "kinds": [
+              "loads"
+            ],
+            "symptom": "The page responded with HTTP 404. Failed requests: GET /guides/caer 404"
+          }
+        ],
+        "tested": [
+          "/",
+          "/details",
+          "/gallery",
+          "/guides",
+          "/guides/caer",
+          "/journal",
+          "/live",
+          "/newsletter",
+          "/offers",
+          "/order",
+          "/pickup",
+          "/returns",
+          "/search",
+          "/sizes",
+          "/stock",
+          "/visit",
+          "/warranty"
+        ],
+        "outcomes": {
+          "pass": 245,
+          "fail": 24,
+          "inconclusive": 25,
+          "blocked": 0,
+          "error": 0
+        },
+        "interrupted": null,
+        "seconds": 378.1
+      },
+      "clean": {
+        "findings": [],
+        "tested": [
+          "/",
+          "/details",
+          "/gallery",
+          "/guides",
+          "/guides/care",
+          "/journal",
+          "/live",
+          "/newsletter",
+          "/offers",
+          "/order",
+          "/pickup",
+          "/returns",
+          "/search",
+          "/sizes",
+          "/stock",
+          "/visit",
+          "/warranty"
+        ],
+        "outcomes": {
+          "pass": 284,
+          "fail": 0,
+          "inconclusive": 24,
+          "blocked": 0,
+          "error": 0
+        },
+        "interrupted": null,
+        "seconds": 232.4
+      }
+    }
+  ]
+}
