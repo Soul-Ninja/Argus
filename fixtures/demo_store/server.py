@@ -18,6 +18,9 @@ FAULTS = {
     "catalog": "Scrolling the catalog blocks the main thread",
     "overflow": "The home page banner is wider than a phone screen",
     "shipping": "The footer links to a page that does not exist",
+    "names": "The search button on the home page has only an icon",
+    "keyboard": "The size guide on the home page opens only with a mouse",
+    "focus": "The home page hides the focus ring of its catalog link",
 }
 
 LAYOUT = """<!doctype html>
@@ -180,10 +183,15 @@ class _Handler(BaseHTTPRequestHandler):
             for key, (name, price) in PRODUCTS.items()
         )
         width = ' style="width: 620px"' if self.store.fault == "overflow" else ""
+        ring = ' style="outline: none"' if self.store.fault == "focus" else ""
+        label = "" if self.store.fault == "names" else ' aria-label="Search"'
+        reach = "" if self.store.fault == "keyboard" else ' tabindex="0"'
         self._page(
             "Products",
             f'<h1>Products</h1><p class="banner"{width}>Free shipping on every demo order</p><ul>{items}</ul>'
-            '<p><a href="/catalog/?utm_source=home">Browse the full catalog</a></p>',
+            f'<p><a href="/catalog/?utm_source=home"{ring}>Browse the full catalog</a></p>'
+            f'<button type="button"{label}><svg width="16" height="16"><circle cx="8" cy="8" r="5"/></svg></button> '
+            f'<span role="button" class="size-guide"{reach}>Size guide</span>',
         )
 
     def _catalog(self, by_price: bool) -> None:

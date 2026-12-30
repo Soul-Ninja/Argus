@@ -12,11 +12,14 @@ export function demoName(demo: string): string {
   return demo in DEMOS ? DEMOS[demo as Demo].name : demo;
 }
 
-const CHECKS: Record<string, string> = { loads: "Page loads", fits: "Page fits the screen", scroll: "Scrolls smoothly" };
+const CHECKS: Record<string, string> = {
+  loads: "Page loads", fits: "Page fits the screen", scroll: "Scrolls smoothly",
+  names: "Controls and images have names", keyboard: "Works with the keyboard", focus: "Keyboard focus is visible",
+};
 
 /** A readable name for a case key such as `fits:/catalog:mobile`. */
 export function describeCase(key: string): { check: string; where: string } {
-  const page = /^(loads|fits|scroll):(.*):(\w+)$/.exec(key);
+  const page = /^(loads|fits|scroll|names|keyboard|focus):(.*):(\w+)$/.exec(key);
   if (page) return { check: CHECKS[page[1]!]!, where: `${page[2]} on ${page[3]}` };
   const checkout = /^checkout\.confirm\.(\w+)$/.exec(key);
   if (checkout) return { check: "Checkout confirms the order", where: `/cart on ${checkout[1]}` };

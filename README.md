@@ -14,7 +14,7 @@ uv run argus-demo --fault checkout
 uv run argus-demo
 ~~~
 
-The first run fails and is release blocked. The second passes every case but stays Incomplete, because accessibility checks do not exist yet. Other faults are `catalog`, `overflow` and `shipping`. To use the dashboard instead, install PostgreSQL 16 or later and Docker, then start each part, giving the worker, API and dashboard their own terminals. The first command starts a private database in `.data/` and does not touch an installed server.
+The first run fails and is release blocked. The second passes every case. Other faults are `catalog`, `overflow`, `shipping`, `names`, `keyboard` and `focus`. To use the dashboard instead, install PostgreSQL 16 or later and Docker, then start each part, giving the worker, API and dashboard their own terminals. The first command starts a private database in `.data/` and does not touch an installed server.
 
 ~~~bash
 uv run argus-db start

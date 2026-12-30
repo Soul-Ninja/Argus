@@ -95,7 +95,20 @@ class ScrollsSmoothly:
         return f"at most {self.budget_ms} ms of blocking while scrolling"
 
 
-Expectation = Visible | Responds | FitsViewport | ScrollsSmoothly
+@dataclass(frozen=True)
+class Accessible:
+    aspect: str  # names, keyboard or focus
+    source: str
+
+    def __str__(self) -> str:
+        return {
+            "names": "a name on every control and image",
+            "keyboard": "every control reachable with the Tab key",
+            "focus": "a visible change on the focused control",
+        }[self.aspect]
+
+
+Expectation = Visible | Responds | FitsViewport | ScrollsSmoothly | Accessible
 
 
 @dataclass(frozen=True)
@@ -201,7 +214,9 @@ def group_findings(results: list[CaseResult]) -> list[Finding]:
                 }
             )
         )
-        signature = (case.page, str(case.expected), failed, tuple(evidence.alerts))
+        # A shared header repeats its fault on every page, and names the same controls each time.
+        place = evidence.reason if case.category is Category.ACCESSIBILITY else case.page
+        signature = (place, str(case.expected), failed, tuple(evidence.alerts))
         finding = findings.get(signature)
         if finding is None:
             details = [evidence.reason]

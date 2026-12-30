@@ -85,7 +85,7 @@ The dashboard acceptance tests are tests/test_dashboard.py. They build the dashb
 
 Implement read-only GitHub selection and route hints. Exercise missing permissions and commit mismatch. Run the benchmark, document measured results, deploy with quotas and record a short demo.
 
-**Status** — The backend for the read-only GitHub connection works against a stand-in for GitHub. It has not been used with a real GitHub App yet, and the dashboard has no controls for it. The benchmark, accessibility checks, deployment and recorded demo are not started.
+**Status** — The backend for the read-only GitHub connection works against a stand-in for GitHub. It has not been used with a real GitHub App yet, and the dashboard has no controls for it. Accessibility checks run on every page, so the repaired demo store now passes within scope. The benchmark, deployment and recorded demo are not started.
 
 To set up GitHub, register a GitHub App with the callback http://127.0.0.1:3000/v1/github/callback, repository permissions Contents and Metadata set to read-only, and webhooks off. Install it on chosen repositories only. Create a client secret and a private key, keep the key file outside the repository, and set GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET, GITHUB_APP_SLUG and GITHUB_APP_PRIVATE_KEY_FILE for the API process only. Without them everything else works.
 

@@ -24,9 +24,8 @@ def test_repaired_store(tmp_path):
         run = explore(store.url, store.reset, DEMO_STORE, tmp_path)
     assert {r.outcome for r in run.results} == {Outcome.PASS}, [r.reason for r in run.results]
     assert run.findings == [] and run.interrupted is None
-    # Accessibility checks do not exist yet, so the run cannot claim a full pass.
-    assert run.score.verdict is Verdict.INCOMPLETE
-    assert run.score.incomplete_reasons == ("Untested categories: accessibility",)
+    assert run.score.verdict is Verdict.PASSED and run.score.overall == 100
+    assert run.score.incomplete_reasons == ()
 
     pages = run.inventory.pages
     assert set(run.inventory.in_scope) == {"/", "/cart", "/catalog", "/catalog?sort=price", "/shipping", "/about"}
@@ -41,6 +40,9 @@ def test_repaired_store(tmp_path):
     ("catalog", {"scroll:/catalog:desktop", "scroll:/catalog:mobile"}, "over the 300 ms budget"),
     ("overflow", {"fits:/:mobile"}, "Free shipping on every demo order"),
     ("shipping", {"loads:/shipping:desktop", "loads:/shipping:mobile"}, "HTTP 404"),
+    ("names", {"names:/:desktop", "names:/:mobile"}, "Without a name: button"),
+    ("keyboard", {"keyboard:/:desktop"}, 'Not reachable with Tab: span "Size guide"'),
+    ("focus", {"focus:/:desktop"}, 'No visible focus on: a "Browse the full catalog"'),
 ])
 def test_each_fault_is_one_finding(tmp_path, fault, keys, text):
     with DemoStore(fault=fault) as store:

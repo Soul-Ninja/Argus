@@ -14,8 +14,10 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import BrowserContext, Error, Page, Response, TimeoutError, sync_playwright
 
+from . import accessibility
 from .policy import request_violation
 from .records import (
+    Accessible,
     Action,
     ActionRecord,
     Attempt,
@@ -301,6 +303,8 @@ def _judge(page: Page, attempt: Attempt, case: Case, base_url: str) -> tuple[Att
             return _judge_width(page, case)
         case ScrollsSmoothly():
             return _judge_scroll(page, attempt, case.expected)
+        case Accessible(aspect):
+            return _judge_accessibility(page, case, aspect)
     raise TypeError(f"Unsupported expectation {type(case.expected).__name__}")
 
 
@@ -321,6 +325,27 @@ def _judge_width(page: Page, case: Case) -> tuple[AttemptResult, str]:
         AttemptResult.CONTRADICTED,
         f"The page is {seen['extra']} px wider than its {seen['width']} px viewport.{cause}",
     )
+
+
+def _judge_accessibility(page: Page, case: Case, aspect: str) -> tuple[AttemptResult, str]:
+    try:
+        if aspect == "names":
+            wrong, problem = accessibility.unnamed(page), "Without a name"
+            read(page, "() => true")
+        else:
+            seen = accessibility.walk(page, read)
+            if seen is None:
+                return AttemptResult.METRIC_UNAVAILABLE, "The page has too many controls to walk through with Tab"
+            wrong, problem = {
+                "keyboard": (seen["missed"], "Not reachable with Tab"), "focus": (seen["plain"], "No visible focus on"),
+            }[aspect]
+    except TimeoutError:
+        return AttemptResult.METRIC_UNAVAILABLE, "The page stopped responding while its controls were checked"
+    if not wrong:
+        return AttemptResult.SATISFIED, f"The page has {case.expected}"
+    shown = ", ".join(_sanitize(name, case) for name in wrong[: accessibility.MAX_NAMED])
+    more = f" and {len(wrong) - accessibility.MAX_NAMED} more" if len(wrong) > accessibility.MAX_NAMED else ""
+    return AttemptResult.CONTRADICTED, f"{problem}: {shown}{more}"
 
 
 def _judge_scroll(page: Page, attempt: Attempt, expected: ScrollsSmoothly) -> tuple[AttemptResult, str]:

@@ -1,6 +1,6 @@
 """One run described as plain data, so the same work can happen here or inside a container."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from .cases import select_cases
@@ -10,6 +10,7 @@ from .planner import Target
 from .run import Limits, explore, retest
 
 REPAIRED = "repaired"
+SITE_SECONDS = 1200  # Visits to a website are spaced out, so a full run needs longer
 
 
 def describe(run: dict, parent: dict | None) -> dict:
@@ -30,6 +31,7 @@ def perform(job: dict, folder: Path, monitor: Monitor) -> dict:
     limits = Limits(page_targets=job["page_targets"])
     if "origin" in job:
         # A website has no declared journeys and no reset, so it is only read.
+        limits = replace(limits, seconds=SITE_SECONDS)
         options = {"limits": limits, "monitor": monitor, "proxy": job.get("proxy"), "asset_hosts": job["asset_hosts"]}
         if "parent" in job:
             cases = select_cases(job["parent"], job["case_keys"], Target())

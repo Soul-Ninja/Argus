@@ -5,7 +5,14 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from .policy import Control, Observation, Press
-from .records import Case, Category, FitsViewport, Goto, Responds, ScrollsSmoothly, Severity
+from .records import Accessible, Case, Category, FitsViewport, Goto, Responds, ScrollsSmoothly, Severity
+
+
+ACCESSIBILITY = {
+    "names": (Severity.MINOR, "Screen reader users are not told what these are", ("desktop", "mobile")),
+    "keyboard": (Severity.MAJOR, "Keyboard users cannot use these controls", ("desktop",)),
+    "focus": (Severity.MINOR, "Keyboard users cannot see where they are", ("desktop",)),
+}
 
 
 class Planner(Protocol):
@@ -67,6 +74,21 @@ def plan_cases(target: Target, loaded: Sequence[str], unreachable: Sequence[str]
                     severity_reason="Content is cut off until the visitor scrolls sideways",
                 )
             )
+            for aspect, (severity, why, viewports) in ACCESSIBILITY.items():
+                if viewport in viewports:
+                    cases.append(
+                        Case(
+                            key=f"{aspect}:{page}:{viewport}",
+                            page=page,
+                            viewport=viewport,
+                            category=Category.ACCESSIBILITY,
+                            preconditions=(),
+                            steps=(Goto(page),),
+                            expected=Accessible(aspect, "WCAG 2.2 criteria 1.1.1, 2.1.1, 2.4.7 and 4.1.2"),
+                            severity=severity,
+                            severity_reason=why,
+                        )
+                    )
             if page in target.scroll_budgets_ms:
                 cases.append(
                     Case(

@@ -16,6 +16,14 @@ The runner replays a contradicted expectation once, after a fixture reset and in
 
 Scroll cases compare the median long-task time of three samples with a declared budget. Each sample starts from a fresh navigation and must scroll the same distance. Otherwise the metric is unavailable and the case is inconclusive.
 
+Accessibility has three cases per page. They do not certify compliance.
+
+- **Names**, on both viewports. Every visible control and image has an accessible name. An image with an empty alt is decorative and passes. Minor.
+- **Keyboard**, on desktop. Pressing Tab reaches every visible enabled control. Radio buttons, parts of grouped widgets such as tabs and menus, a second link to the same address, and controls behind an open dialog are not expected. Major.
+- **Focus**, on desktop. Each control that Tab reaches looks different while focused, itself or right around it. Minor.
+
+A page with more than 300 stops, or one that stops responding, is inconclusive. Frames are not tested. The same fault with the same controls on several pages is one finding.
+
 Record retries as attempts. Count each case once. Mark unstable cases inconclusive and retain all attempts. Group related failures by symptom and supporting evidence. Never equate failed case count with unique bugs.
 
 ## Proposed scoring v1

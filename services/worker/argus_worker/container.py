@@ -32,7 +32,7 @@ SECCOMP = ROOT / "services/worker/container/seccomp.json"
 INPUTS = ("package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "pyproject.toml", "uv.lock", ".dockerignore",
           "services/worker/container/Dockerfile", "services/worker/argus_worker/**/*",
           "services/worker/spec_runner/*", "fixtures/demo_store/*")
-SECONDS = 900  # The run's own limit is shorter. This one is for a container that ignores it
+SECONDS = 1500  # The run's own limit is shorter. This one is for a container that ignores it
 MAX_LINE = 32 * 1024 * 1024
 MAX_FILES = 1000
 MAX_EVIDENCE = 200 * 1024 * 1024
