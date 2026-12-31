@@ -1,6 +1,6 @@
 """Run cases in a real browser and record what happened.
 
-A loopback fixture is opened directly. A website is opened only through the network gate,
+A site on this machine is opened directly. A website is opened only through the network gate,
 which exists only inside the containers described in docs/ARCHITECTURE.md.
 """
 
@@ -120,8 +120,8 @@ class Runner:
 
     def __init__(self, base_url: str, reset: Callable[[], None], evidence_dir: Path,
                  proxy: str | None = None, asset_hosts: Sequence[str] = ()):
-        if proxy is None and urlsplit(base_url).hostname != "127.0.0.1":
-            raise ValueError("Only loopback fixtures can be tested without the network gate")
+        if proxy is None and urlsplit(base_url).hostname not in ("127.0.0.1", "localhost"):
+            raise ValueError("Only loopback sites can be tested without the network gate")
         if proxy and not base_url.startswith("https://"):
             raise ValueError("Only HTTPS websites can be tested through the network gate")
         self._proxy, self._asset_hosts = proxy, asset_hosts
@@ -147,11 +147,11 @@ class Runner:
 
     def _start_browser(self):
         if self._browser is None or not self._browser.is_connected():
-            reachable = urlsplit(self._proxy or self.base_url).hostname
+            reachable = [urlsplit(self._proxy or self.base_url).hostname, *([] if self._proxy else self._asset_hosts)]
             self._browser = self._playwright.chromium.launch(
                 chromium_sandbox=True,
                 # Also covers redirects, which request interception does not see.
-                args=[f"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE {reachable}"],
+                args=["--host-resolver-rules=MAP * ~NOTFOUND" + "".join(f", EXCLUDE {host}" for host in reachable)],
                 # Without the bypass rule Chromium would open loopback addresses directly.
                 proxy={"server": self._proxy, "bypass": "<-loopback>"} if self._proxy else None,
             )
@@ -316,9 +316,12 @@ def _act(loaded: _Loaded, attempt: Attempt, case: Case, base_url: str) -> tuple[
         except TimeoutError:
             failure = AttemptResult.INTERACTION_FAILED, f"Could not complete: {_describe(action)}"
         except Error as error:
-            if not isinstance(action, Goto) or "net::ERR_" not in error.message:
+            if "strict mode violation" in error.message:
+                failure = AttemptResult.INTERACTION_FAILED, f"More than one match for: {_describe(action)}"
+            elif isinstance(action, Goto) and "net::ERR_" in error.message:
+                failure = AttemptResult.PREREQUISITE_MISSING, f"The target is unreachable at {action.path}"
+            else:
                 raise
-            failure = AttemptResult.PREREQUISITE_MISSING, f"The target is unreachable at {action.path}"
         attempt.actions.append(
             ActionRecord(
                 id=f"a{index}",
@@ -337,7 +340,8 @@ def _judge(page: Page, attempt: Attempt, case: Case, response: Response | None) 
     match case.expected:
         case Visible(role, name, within_ms):
             try:
-                page.get_by_role(role, name=name, exact=True).wait_for(timeout=within_ms)
+                found = page.get_by_text(name, exact=True) if role == "text" else page.get_by_role(role, name=name, exact=True)
+                found.filter(visible=True).first.wait_for(timeout=within_ms)
             except TimeoutError:
                 return AttemptResult.CONTRADICTED, f"Expected {case.expected}, but it did not appear"
             return AttemptResult.SATISFIED, f'Found {role} "{name}"'

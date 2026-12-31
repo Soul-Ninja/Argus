@@ -1,0 +1,50 @@
+# Argus tests its own sample store: the fixed one must pass, and the broken one must be caught.
+name: Argus
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixed:
+    name: Fixed store passes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+        with:
+          start: PYTHONPATH=fixtures python3 -m demo_store.server --port 8000
+          url: http://127.0.0.1:8000
+          settings: fixtures/demo_store/argus.json
+          report-name: fixed-store
+
+  broken:
+    name: Broken checkout is caught
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+        id: argus
+        continue-on-error: true
+        with:
+          start: PYTHONPATH=fixtures python3 -m demo_store.server --port 8000 --fault checkout
+          url: http://127.0.0.1:8000
+          settings: fixtures/demo_store/argus.json
+          report-name: broken-store
+      - name: Check that only the checkout was reported
+        env:
+          OUTCOME: ${{ steps.argus.outcome }}
+          REPORT: ${{ steps.argus.outputs.report }}
+        run: |
+          test "$OUTCOME" = failure
+          python3 - <<'PY'
+          import json, os
+          findings = json.load(open(os.environ["REPORT"] + "/report.json"))["findings"]
+          print(findings)
+          assert len(findings) == 1 and "POST /api/checkout 500" in findings[0]["symptom"]
+          assert all(key.startswith("expect:") for key in findings[0]["case_keys"])
+          PY

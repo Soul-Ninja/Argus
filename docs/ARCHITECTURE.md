@@ -91,6 +91,14 @@ Routes come from Next.js app and pages folders. Other frameworks give no hints. 
 
 File locations are guesses from names. They sit under code in the report, apart from findings, with the pages that only the repository or only the site has. A GitHub failure is noted there and the site is still tested. Disconnecting forgets the repository names, stored route lists and locations. Files already written, such as report.json, keep file names until their evidence is deleted, and the app itself is uninstalled on GitHub.
 
+## GitHub Action
+
+action.yml installs Argus on GitHub's machine, starts the site and runs argus-test. It uses the same discovery, planner, runner, scoring and report as every other run, without the API, queue, database or dashboard. The report is an artifact of the workflow run and the summary page shows the verdict.
+
+The machine takes the place of the runner container. It holds only the owner's repository and is discarded after the job. Only a site on 127.0.0.1 or localhost can be tested, so no ownership proof is needed. The browser can reach that site and the asset hosts in the settings file, and nothing else. General checks only read. A listed expectation may submit forms, because the owner wrote its steps, but only to that site. What the site's own server then does is up to the owner. Chromium's sandbox stays on, for which the action lifts an Ubuntu restriction on that machine.
+
+Page text is untrusted in the log and the summary too. It is escaped, kept on one line and printed while GitHub's log commands are off.
+
 ## Isolation and privacy
 
 **Current enforcement** — Requests outside the target origin, or writes a case did not approve, are refused before they are sent. Chromium can resolve only its target or the gate. Discovery may press only closed menus and disclosures. Redirects within the demo container to another loopback port are detected and block the case, but are not prevented.

@@ -32,6 +32,7 @@ These commands work now.
 | uv run argus-demo [--fault NAME] [--page-targets N] [--out DIR] | Explore the demo store and write a report. Exits 0 when every case passes and nothing was cut short, 1 on any fail, 2 otherwise |
 | corepack pnpm exec playwright test --config services/worker/spec_runner [NAME] | Run saved specs against ARGUS_BASE_URL, by default the demo store on port 8000 |
 | uv run argus-db start or stop | Manage a private PostgreSQL in .data for development |
+| uv run argus-test URL [--settings FILE] [--out DIR] [--page-targets N] [--wait SECONDS] | Test a site that runs on this machine and write a report. The GitHub Action uses this |
 | uv run argus-worker [--no-container] | Run queued tests, each in a container. Builds the image when needed. The option uses a browser on this computer, for demo stores without Docker |
 | uv run qa-eval --suite frontend-v1 [--runs N] [--out FILE] | Measure accuracy on 15 seeded pages and their clean twins. Exits 0 when every run meets the recall target. Leave the computer idle while it runs |
 | uv run fastapi run --host 127.0.0.1 | Serve the API on port 8000 |
@@ -80,11 +81,41 @@ The dashboard acceptance tests are tests/test_dashboard.py. They build the dashb
 
 Implement read-only GitHub selection and route hints. Exercise missing permissions and commit mismatch. Run the benchmark, document measured results, deploy with quotas and record a short demo.
 
-**Status** — The backend for the read-only GitHub connection works. With a real GitHub App it signed in, listed the shared repository, read its commit and routes, refused a made-up answer, disconnected and reconnected. Testing a website together with a real repository has only been done against a stand-in for GitHub. The dashboard has no controls for the connection yet. Accessibility checks run on every page, so the repaired demo store now passes within scope. The benchmark runs with uv run qa-eval, and its results and limits are in TESTING.md. The usage limits and the hosting setup are built and were tried on one computer with Docker Desktop. They have not run on a public server, and the recorded demo is not started.
+**Status** — The backend for the read-only GitHub connection works. With a real GitHub App it signed in, listed the shared repository, read its commit and routes, refused a made-up answer, disconnected and reconnected. Testing a website together with a real repository has only been done against a stand-in for GitHub. The dashboard has no controls for the connection yet. Accessibility checks run on every page, so the repaired demo store now passes within scope. The benchmark runs with uv run qa-eval, and its results and limits are in TESTING.md. The usage limits and the hosting setup are built and were tried on one computer with Docker Desktop. They have not run on a public server, and the recorded demo is not started. The owner has since chosen a GitHub Action as the first way to use Argus, because it needs no server.
 
 To set up GitHub, register a GitHub App with the callback http://127.0.0.1:3000/v1/github/callback, repository permissions Contents and Metadata set to read-only, and webhooks off. Install it on chosen repositories only. Create a client secret and a private key, keep the key file outside the repository, and set GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET, GITHUB_APP_SLUG and GITHUB_APP_PRIVATE_KEY_FILE for the API process only. Without them everything else works. GitHub answers the sign-in with Page not found when the client ID is wrong. The key file is read each time, so replacing it needs no restart.
 
 **Exit** — URL-only testing works with GitHub disconnected. Reports distinguish inferred code locations from confirmed evidence. Publish the evaluation conditions and limitations.
+
+## GitHub Action
+
+action.yml is the action and .github/workflows/argus.yml is its trial. The trial runs it on the demo store twice: the repaired store must pass, and the broken checkout must be the only problem reported.
+
+| Input | Meaning |
+| --- | --- |
+| url | Required. Where the site answers, on 127.0.0.1 or localhost |
+| start | The command that starts the site |
+| settings | The settings file |
+| working-directory | The folder for start and settings |
+| wait | Seconds to wait for the site, by default 120 |
+| report-name | Name of the report artifact. Give each use in one workflow run its own |
+
+The settings file is JSON.
+
+| Setting | Meaning |
+| --- | --- |
+| expect | Up to 50 expectations |
+| asset_hosts | Other HTTPS hosts that pages load files from, such as cdn.example.com. Without them those files are refused |
+
+| Part of an expectation | Meaning |
+| --- | --- |
+| name | What it is about. Each needs its own |
+| open | The page to start on, such as /search |
+| steps | Optional. {"click": "Search"} presses a button with that exact name. Add "role" for a link, tab, checkbox, radio or menuitem. {"fill": "Email", "with": "a@example.test"} fills the field with that label |
+| see | The exact text that must then be visible |
+| on | Optional. ["desktop"] or ["mobile"] instead of both |
+
+A site whose pages call an API on another port cannot be tested yet, because the browser reaches only the site itself. Signing in is not supported beyond filling in a form with test data.
 
 ## Hosting
 

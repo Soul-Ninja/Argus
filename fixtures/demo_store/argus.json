@@ -1,0 +1,14 @@
+{
+  "expect": [
+    {
+      "name": "Buying a notebook confirms the order",
+      "open": "/",
+      "steps": [
+        { "click": "Add Field Notebook to cart" },
+        { "fill": "Email for receipt", "with": "shopper@example.test" },
+        { "click": "Checkout" }
+      ],
+      "see": "Order confirmed"
+    }
+  ]
+}

@@ -17,6 +17,7 @@ dependencies = [
 argus-demo = "argus_worker.demo:main"
 argus-db = "argus_worker.devdb:main"
 argus-worker = "argus_worker.jobs:main"
+argus-test = "argus_worker.local:main"
 qa-eval = "evals.run:main"
 
 [tool.fastapi]

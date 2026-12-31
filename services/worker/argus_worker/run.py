@@ -79,7 +79,8 @@ def explore(
         )
         # Scope and cases are fixed here, before the first case runs.
         scope = Scope(
-            pages=inventory.in_scope,
+            # A journey may open an address that redirects, which is not a page of its own.
+            pages=tuple(dict.fromkeys([*inventory.in_scope, *(c.page for c in target.journeys)])),
             viewports=target.viewports,
             required_journeys=tuple(c.key for c in target.journeys),
             unresolved_routes=tuple(inventory.templates),

@@ -2,6 +2,47 @@
 
 Give the agent an authorized site. See which pages it reached, what it tested, what failed and how to reproduce each bug.
 
+## Test your site on GitHub
+
+Add this file to your repository as `.github/workflows/argus.yml`, with your own build and start commands. GitHub then tests your site on every push and pull request. No server or account besides GitHub is needed.
+
+~~~yaml
+name: Argus
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci && npm run build
+      - uses: Soul-Ninja/Argus@main
+        with:
+          start: npm start
+          url: http://127.0.0.1:3000
+          settings: argus.json
+~~~
+
+`settings` is optional. It names a file that says what should happen on your site:
+
+~~~json
+{
+  "expect": [
+    {
+      "name": "Searching for a lamp finds one",
+      "open": "/search",
+      "steps": [{ "fill": "Find a product", "with": "lamp" }, { "click": "Search" }],
+      "see": "Desk Lamp"
+    }
+  ]
+}
+~~~
+
+Argus performs these steps for real on the copy of your site that GitHub started, so use test data and never a live database, payment or email service. The verdict is on the workflow run's summary page and the full report is under Artifacts. In a public repository, anyone signed in to GitHub can download it. [Development](docs/DEVELOPMENT.md) describes every setting.
+
+## Try it on the demo store
+
 Argus explores a local demo store in a real browser, finds its pages, tests them on desktop and mobile and scores the result. The planner is rule-based, so it needs no model or credentials. Each confirmed failure can become a Playwright test, saved only after it fails on the broken store and passes on the repaired one.
 
 Run it with Python 3.12 or later and uv. Generated tests also need Node.js with corepack. Without it, runs still work and the tests are withheld.

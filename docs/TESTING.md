@@ -1,5 +1,11 @@
 # Test outcomes, scoring and release gates
 
+## What the GitHub Action reports
+
+argus-test exits 0 when nothing is wrong, 1 when a problem is confirmed and 2 when an expectation could not be checked, nothing could be checked, the settings are wrong or the site never answered. It exits 3 when Argus itself fails. GitHub marks 1, 2 and 3 as failed, and the log says which it was. A capped or otherwise partial run can exit 0, and the summary then lists what is missing.
+
+An expectation passes when its text becomes visible within five seconds. Choose text that is not there before the steps, or the check proves nothing. A step that finds no control, or several with the same name, leaves the expectation unchecked and never counts as a failure of the site. A failure is replayed once in a new browser, but data on the site's server is not reset in between.
+
 ## Define success before acting
 
 A case needs a stable identifier, page and viewport, one primary category, preconditions, steps, expected observable result and source for that expectation. Use explicit owner requirements, fixture contracts or unambiguous interface semantics. If they conflict, record the uncertainty. A successful click alone proves no business outcome.

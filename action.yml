@@ -1,0 +1,80 @@
+name: Argus frontend QA
+description: Open your website in a real browser, test every page it finds and report what is broken.
+inputs:
+  url:
+    description: Where the site answers on this machine, such as http://127.0.0.1:3000
+    required: true
+  start:
+    description: The command that starts the site. Leave it out if an earlier step started it.
+    default: ""
+  settings:
+    description: A JSON file that lists what should happen on the site.
+    default: ""
+  working-directory:
+    description: The folder that start and settings are relative to.
+    default: "."
+  wait:
+    description: Seconds to wait for the site to answer.
+    default: "120"
+  report-name:
+    description: The name of the downloadable report. Each use in one workflow run needs its own.
+    default: argus-report
+outputs:
+  report:
+    description: The folder that holds report.html, report.json and the screenshots.
+    value: ${{ steps.test.outputs.report }}
+runs:
+  using: composite
+  steps:
+    - name: Prepare Argus
+      shell: bash
+      run: |
+        cd "$GITHUB_ACTION_PATH"
+        pipx run --spec uv==0.12.19 uv sync --frozen --no-dev --quiet
+        # Playwright's own Node needs this library before it can install anything else.
+        ldconfig -p | grep -q libatomic.so.1 || { sudo apt-get update -qq && sudo apt-get install -yqq libatomic1; }
+        .venv/bin/playwright install --with-deps --only-shell chromium
+        # Ubuntu blocks the namespaces that Chromium's own sandbox needs. This machine is discarded after the job.
+        sudo sysctl --quiet --write kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+    - name: Test the site
+      id: test
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      # Inputs arrive as variables, so their text is never pasted into the script.
+      env:
+        SITE_URL: ${{ inputs.url }}
+        SITE_START: ${{ inputs.start }}
+        SITE_SETTINGS: ${{ inputs.settings }}
+        SITE_WAIT: ${{ inputs.wait }}
+      run: |
+        report="$(mktemp -d "$RUNNER_TEMP/argus.XXXXXX")"
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+        log="$report.log"
+        if [ -n "$SITE_START" ]; then
+          setsid bash -c "$SITE_START" > "$log" 2>&1 &
+          site=$!
+          trap 'kill -- "-$site" 2> /dev/null || true' EXIT
+        fi
+        options=(--out "$report" --wait "$SITE_WAIT")
+        if [ -n "$SITE_SETTINGS" ]; then options+=(--settings "$SITE_SETTINGS"); fi
+        # What follows can quote the site, so GitHub must not read commands in it.
+        token="$(cat /proc/sys/kernel/random/uuid)"
+        echo "::stop-commands::$token"
+        code=0
+        "$GITHUB_ACTION_PATH/.venv/bin/argus-test" "$SITE_URL" "${options[@]}" || code=$?
+        if [ "$code" = 2 ] && [ -s "$log" ]; then
+          echo "The last lines from the site:"
+          tail -n 30 "$log"
+        fi
+        echo
+        echo "::$token::"
+        exit "$code"
+
+    - name: Keep the report
+      if: always() && steps.test.outputs.report != ''
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.report-name }}
+        path: ${{ steps.test.outputs.report }}
+        if-no-files-found: ignore

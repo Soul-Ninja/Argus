@@ -8,6 +8,8 @@ A developer supplies an authorized website or selects a demo. The agent maps rea
 
 The primary question is “Does the frontend work for a user?” Performance and layout measurements help explain that experience. API failures matter when observed through the frontend. Backend correctness, database inspection, security testing and automatic code changes are outside scope.
 
+**First way to use it** — Argus runs as a GitHub Action inside the developer's own repository. GitHub's machine builds and starts the site, Argus tests it there and the report appears on the workflow run. This needs no Argus server. The hosted dashboard, where a visitor enters an address and watches a run, is kept and tested but comes second. Its features below still describe that version.
+
 ## Who uses it
 
 - A solo developer checks a staging release before sharing it.
@@ -52,7 +54,7 @@ On the demo store, the agent discovers a product through the menu, adds a fixtur
 
 **First public release.** One-click broken checkout, laggy catalog and mobile overflow demos. Verified public or staging origins, autonomous exploration, live monitoring, two viewport profiles, scoring, history, HTML and JSON reports, validated TypeScript specs and focused retests. GitHub is optional for each run. Ship read-only route discovery and evidence-linked source hints once URL-only runs work.
 
-**Later.** Authenticated and localhost testing through a companion extension, tablet and additional browser profiles, pull-request previews and user-approved issue creation. Automatic repairs are outside the current plan.
+**Later.** Authenticated testing, tablet and additional browser profiles, pull-request comments and user-approved issue creation. Automatic repairs are outside the current plan.
 
 **Release evidence.** Demonstrate the complete flow without credentials on the demos. Publish measured recall, false positives, latency and cost from the benchmark. Include a short recorded walkthrough. Do not advertise targets as measured results.
 
