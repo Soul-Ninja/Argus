@@ -26,23 +26,27 @@ class GitHubError(Exception):
 
 
 def configured() -> bool:
-    return all(os.environ.get(name) for name in SETTINGS)
+    return all(os.environ.get(name, "").strip() for name in SETTINGS)
+
+
+def _setting(name: str) -> str:
+    return os.environ[name].strip()  # A pasted value easily brings a space along
 
 
 def install_url() -> str:
-    return f"{WEB}/apps/{quote(os.environ['GITHUB_APP_SLUG'])}/installations/new"
+    return f"{WEB}/apps/{quote(_setting('GITHUB_APP_SLUG'))}/installations/new"
 
 
 def authorize_url(state: str) -> str:
     challenge = jwt.utils.base64url_encode(hashlib.sha256(_verifier(state).encode()).digest()).decode()
     return f"{WEB}/login/oauth/authorize?" + urlencode({
-        "client_id": os.environ["GITHUB_APP_CLIENT_ID"], "state": state,
+        "client_id": _setting("GITHUB_APP_CLIENT_ID"), "state": state,
         "code_challenge": challenge, "code_challenge_method": "S256",
     })
 
 
 def _verifier(state: str) -> str:
-    return hmac.new(os.environ["GITHUB_APP_CLIENT_SECRET"].encode(), state.encode(), "sha256").hexdigest()
+    return hmac.new(_setting("GITHUB_APP_CLIENT_SECRET").encode(), state.encode(), "sha256").hexdigest()
 
 
 def _call(method: str, url: str, token: str | None = None, **options) -> dict:
@@ -64,7 +68,7 @@ def readable_repositories(code: str, state: str) -> dict[str, int]:
     """The repositories this person can read among those they gave to the app."""
     try:
         token = _call("POST", f"{WEB}/login/oauth/access_token", data={
-            "client_id": os.environ["GITHUB_APP_CLIENT_ID"], "client_secret": os.environ["GITHUB_APP_CLIENT_SECRET"],
+            "client_id": _setting("GITHUB_APP_CLIENT_ID"), "client_secret": _setting("GITHUB_APP_CLIENT_SECRET"),
             "code": code, "code_verifier": _verifier(state),
         }).get("access_token")
         if not token:
@@ -91,8 +95,8 @@ def _pages(path: str, key: str, token: str) -> list[dict]:
 def snapshot(name: str, installation: int, ref: str, folder: str) -> dict:
     """Pin a commit and list its routes. Raises LookupError when the branch or commit does not exist."""
     now = int(time.time())
-    key = Path(os.environ["GITHUB_APP_PRIVATE_KEY_FILE"]).read_text(encoding="utf-8")
-    app = jwt.encode({"iat": now - 60, "exp": now + 300, "iss": os.environ["GITHUB_APP_CLIENT_ID"]}, key, "RS256")
+    key = Path(_setting("GITHUB_APP_PRIVATE_KEY_FILE")).read_text(encoding="utf-8")
+    app = jwt.encode({"iat": now - 60, "exp": now + 300, "iss": _setting("GITHUB_APP_CLIENT_ID")}, key, "RS256")
     try:
         token = _call("POST", f"{API}/app/installations/{installation}/access_tokens", app, json={
             "repositories": [name.split("/")[1]], "permissions": {"contents": "read", "metadata": "read"},

@@ -26,7 +26,7 @@ class FakeGitHub:
                                            serialization.NoEncryption()))
         for name, value in (("CLIENT_ID", "client"), ("CLIENT_SECRET", "hidden"), ("SLUG", "argus-qa"),
                             ("PRIVATE_KEY_FILE", str(path))):
-            monkeypatch.setenv(f"GITHUB_APP_{name}", value)
+            monkeypatch.setenv(f"GITHUB_APP_{name}", f" {value} ")  # As if pasted carelessly
         monkeypatch.setattr(github, "transport", httpx2.MockTransport(self.answer))
 
     def answer(self, request: httpx2.Request) -> httpx2.Response:
