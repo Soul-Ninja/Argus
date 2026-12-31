@@ -1,8 +1,12 @@
 """The HTTP API. It records requests and serves results; only the worker runs a browser."""
 
 import asyncio
+import hmac
+import ipaddress
+import secrets
 import threading
-from collections.abc import AsyncIterable, Iterator
+from collections import Counter
+from collections.abc import AsyncIterable, AsyncIterator, Iterator
 from datetime import datetime
 from typing import Annotated, Literal
 from urllib.parse import urlencode
@@ -23,6 +27,11 @@ from . import github, ownership
 COOKIE = "argus_session"
 POLL_SECONDS = 0.5
 checks = threading.BoundedSemaphore(4)  # Slow websites must not use up the threads that serve everyone
+MAX_STREAMS_PER_SESSION, MAX_STREAMS = 10, 200  # Each open stream reads the database twice a second
+streams: Counter[UUID] = Counter()
+# shortcut: limits per address start afresh when the API restarts and differ between processes.
+# Share this key through a setting once more than one API process runs.
+visitor_key = secrets.token_bytes(32)
 Demo = Literal["repaired", "checkout", "catalog", "overflow", "shipping"]
 CaseKey = Annotated[str, Field(min_length=1, max_length=500)]
 
@@ -53,6 +62,33 @@ def get_owned_run(run_id: UUID, session: SessionDep, storage: StorageDep) -> dic
 
 
 RunDep = Annotated[dict, Depends(get_owned_run)]
+
+
+def get_visitor(request: Request) -> bytes:
+    """Who counts as one visitor: an IPv4 address, or the IPv6 network that one customer gets."""
+    host = request.client.host if request.client else ""
+    try:
+        address = ipaddress.ip_address(host)
+        if address.version == 6:
+            mapped = address.ipv4_mapped
+            host = str(mapped or ipaddress.ip_network((int(address), 64), strict=False))
+    except ValueError:
+        pass  # Not a network address, as in tests
+    return hmac.digest(visitor_key, host.encode(), "sha256")
+
+
+async def limit_streams(session: SessionDep) -> AsyncIterator[None]:
+    if streams[session] >= MAX_STREAMS_PER_SESSION or streams.total() >= MAX_STREAMS:
+        raise HTTPException(429, "Too many live views are open. Close one and reload")
+    streams[session] += 1
+    try:
+        yield
+    finally:
+        streams[session] -= 1
+        if not streams[session]:
+            del streams[session]
+
+
 IdempotencyKey = Annotated[str | None, Header(min_length=1, max_length=200)]
 
 
@@ -288,14 +324,18 @@ router = APIRouter(prefix="/v1")
 
 @router.post("/session", status_code=204)
 def start_session(
-    request: Request, response: Response, storage: StorageDep, argus_session: Annotated[str | None, Cookie()] = None
+    request: Request,
+    response: Response,
+    storage: StorageDep,
+    visitor: Annotated[bytes, Depends(get_visitor)],
+    argus_session: Annotated[str | None, Cookie()] = None,
 ) -> None:
     """Give this browser a private demo session. An existing one is kept."""
     if argus_session and storage.find_session(argus_session):
         return
     response.set_cookie(
         COOKIE,
-        storage.create_session(),
+        storage.create_session(visitor),
         max_age=KEEP_DAYS * 86400,
         httponly=True,
         samesite="strict",
@@ -481,7 +521,7 @@ def compare_runs(run: RunDep, storage: StorageDep, earlier: UUID) -> list[Change
     return [Change(**change) for change in compare(before["report"], run["report"], include_missing=True)]
 
 
-@router.get("/runs/{run_id}/events", response_class=EventSourceResponse)
+@router.get("/runs/{run_id}/events", response_class=EventSourceResponse, dependencies=[Depends(limit_streams)])
 async def stream_events(
     run: RunDep, storage: StorageDep, last_event_id: Annotated[int, Header(ge=0)] = 0
 ) -> AsyncIterable[ServerSentEvent]:

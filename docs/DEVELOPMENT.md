@@ -40,12 +40,7 @@ These commands work now.
 | corepack pnpm --dir apps/web check | Lint and type-check the dashboard |
 | corepack pnpm --dir apps/web types | Regenerate the client types after an API change |
 | uv run python -m demo_store.server [--fault NAME] [--port N] | Serve the demo store for manual inspection |
-
-The following are command contracts to implement with the corresponding manifests. They are not available yet.
-
-| Proposed root command | Expected behavior |
-| --- | --- |
-| docker compose up --build | Start local demos, database, API, worker and web in containers |
+| docker compose up --build -d | Run everything in containers on http://localhost. Copy .env.example to .env and set the password first |
 
 ## Build order
 
@@ -85,11 +80,25 @@ The dashboard acceptance tests are tests/test_dashboard.py. They build the dashb
 
 Implement read-only GitHub selection and route hints. Exercise missing permissions and commit mismatch. Run the benchmark, document measured results, deploy with quotas and record a short demo.
 
-**Status** — The backend for the read-only GitHub connection works against a stand-in for GitHub. It has not been used with a real GitHub App yet, and the dashboard has no controls for it. Accessibility checks run on every page, so the repaired demo store now passes within scope. The benchmark runs with uv run qa-eval, and its results and limits are in TESTING.md. Deployment and the recorded demo are not started.
+**Status** — The backend for the read-only GitHub connection works against a stand-in for GitHub. It has not been used with a real GitHub App yet, and the dashboard has no controls for it. Accessibility checks run on every page, so the repaired demo store now passes within scope. The benchmark runs with uv run qa-eval, and its results and limits are in TESTING.md. The usage limits and the hosting setup are built and were tried on one computer with Docker Desktop. They have not run on a public server, and the recorded demo is not started.
 
 To set up GitHub, register a GitHub App with the callback http://127.0.0.1:3000/v1/github/callback, repository permissions Contents and Metadata set to read-only, and webhooks off. Install it on chosen repositories only. Create a client secret and a private key, keep the key file outside the repository, and set GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET, GITHUB_APP_SLUG and GITHUB_APP_PRIVATE_KEY_FILE for the API process only. Without them everything else works.
 
 **Exit** — URL-only testing works with GitHub disconnected. Reports distinguish inferred code locations from confirmed evidence. Publish the evaluation conditions and limitations.
+
+## Hosting
+
+Use one Linux server with Docker, at least 4 GB of memory and 40 GB of disk. These sizes are estimates, not measurements. Do not run anything else on it, because the worker controls its Docker. Allow incoming ports 22, 80 and 443 only.
+
+1. Point the domain's DNS at the server and clone the repository there.
+2. Copy .env.example to .env and fill it in. Set ARGUS_SITE to the domain alone, ARGUS_BIND to 0.0.0.0 and DOCKER_GID to the group of the Docker socket.
+3. Run docker compose up --build -d. The proxy gets its certificate by itself. The worker then builds the runner image, and runs wait in the queue until it is ready.
+
+To update, pull and run the same command. Migrations run at startup. Do not start a second API process or use docker compose up --scale api, because the limits per address would no longer add up.
+
+For the GitHub connection, use the public callback https://DOMAIN/v1/github/callback and set GITHUB_APP_PRIVATE_KEY to the key's path on the server. User 10001 must be able to read that file.
+
+Everything lives in the Docker volumes argus_database and argus_evidence. docker compose down keeps them and docker compose down -v deletes them for good. Nothing makes backups yet.
 
 ## Continuous checks
 

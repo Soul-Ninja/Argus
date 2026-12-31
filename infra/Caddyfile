@@ -1,0 +1,17 @@
+# The only part that faces the internet. It gets and renews the certificate for ARGUS_SITE by itself.
+{$ARGUS_SITE} {
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Content-Security-Policy "frame-ancestors 'none'"
+		-Server
+	}
+	# Caddy replaces any X-Forwarded-For that a visitor sends, so the limits per address can trust it.
+	handle /v1/* {
+		reverse_proxy api:8000
+	}
+	handle {
+		encode
+		reverse_proxy web:3000
+	}
+}

@@ -28,6 +28,8 @@ The worker tests each site in a disposable container with no access to your file
 
 Then open http://127.0.0.1:3000. API documentation is at http://127.0.0.1:8000/docs. To test your own site, open **Your websites**, prove that it is yours and choose **Test this website**. Argus only reads it and never submits forms. When calling the API directly, start with `POST /v1/session`.
 
+To run everything in containers, copy `.env.example` to `.env`, set the password and use `docker compose up --build -d`. Argus is then at http://localhost. [Development](docs/DEVELOPMENT.md) explains how to host it on a server.
+
 Each command-line run writes a report, screenshots and any generated tests under `artifacts/`.
 
 ## Where to start

@@ -22,7 +22,11 @@ LEASE_SECONDS = 30
 KEEP_DAYS = 7
 MAX_ACTIVE_PER_SESSION = 2
 MAX_DAILY_PER_SESSION = 50
+MAX_SESSIONS_PER_VISITOR = 20  # A day. People behind one address share these three, so they are roomier
+MAX_ACTIVE_PER_VISITOR = 4
+MAX_DAILY_PER_VISITOR = 100
 MAX_QUEUED = 20
+MAX_DAILY = 500  # Everyone together, which bounds the disk space that evidence can take
 MAX_ORIGINS_PER_SESSION = 10
 CHALLENGE_HOURS = 72
 CHECK_SECONDS = 5
@@ -78,12 +82,20 @@ class Storage:
 
     # Sessions
 
-    def create_session(self) -> str:
+    def create_session(self, visitor: bytes) -> str:
         token = secrets.token_urlsafe(32)
         with self._transaction() as db:
+            _lock_visitor(db, visitor)
+            started = db.execute(
+                "select count(*) as n from sessions where visitor = %s and created_at > now() - interval '1 day'",
+                [visitor],
+            ).fetchone()["n"]
+            if started >= MAX_SESSIONS_PER_VISITOR:
+                raise QuotaExceeded("Too many sessions were started from this network today. Try again tomorrow")
             db.execute(
-                "insert into sessions (token_hash, expires_at) values (%s, now() + make_interval(days => %s))",
-                [_hash(token), KEEP_DAYS],
+                """insert into sessions (token_hash, visitor, expires_at)
+                   values (%s, %s, now() + make_interval(days => %s))""",
+                [_hash(token), visitor, KEEP_DAYS],
             )
         return token
 
@@ -208,7 +220,8 @@ class Storage:
     ) -> dict:
         asset_hosts = asset_hosts or []
         with self._transaction() as db:
-            db.execute("select 1 from sessions where id = %s for update", [session_id])
+            visitor = db.execute(
+                "select visitor from sessions where id = %s for update", [session_id]).fetchone()["visitor"]
             if key:
                 run = db.execute(
                     "select * from runs where session_id = %s and idempotency_key = %s", [session_id, key]
@@ -219,18 +232,27 @@ class Storage:
                     ):
                         raise Conflict("This idempotency key was used for a different request")
                     return run
+            _lock_visitor(db, visitor)
             counts = db.execute(
                 """select count(*) filter (where session_id = %(session)s and finished_at is null) as active,
-                          count(*) filter (where session_id = %(session)s
-                                           and created_at > now() - interval '1 day') as daily,
-                          count(*) filter (where status = 'queued') as queued
-                   from runs""",
-                {"session": session_id},
+                          count(*) filter (where session_id = %(session)s and recent) as daily,
+                          count(*) filter (where visitor = %(visitor)s and finished_at is null) as visitor_active,
+                          count(*) filter (where visitor = %(visitor)s and recent) as visitor_daily,
+                          count(*) filter (where status = 'queued') as queued,
+                          count(*) filter (where recent) as everyone
+                   from (select runs.*, visitor, runs.created_at > now() - interval '1 day' as recent
+                         from runs join sessions on sessions.id = session_id
+                         where finished_at is null or runs.created_at > now() - interval '1 day') as runs""",
+                {"session": session_id, "visitor": visitor},
             ).fetchone()
             if counts["active"] >= MAX_ACTIVE_PER_SESSION:
                 raise QuotaExceeded(f"Only {MAX_ACTIVE_PER_SESSION} runs can be active at once")
-            if counts["daily"] >= MAX_DAILY_PER_SESSION:
+            if counts["visitor_active"] >= MAX_ACTIVE_PER_VISITOR:
+                raise QuotaExceeded("Too many runs are active from this network. Wait for one to finish")
+            if counts["daily"] >= MAX_DAILY_PER_SESSION or counts["visitor_daily"] >= MAX_DAILY_PER_VISITOR:
                 raise QuotaExceeded("The daily run limit was reached")
+            if counts["everyone"] >= MAX_DAILY:
+                raise QuotaExceeded("Argus has reached its limit for today. Try again tomorrow")
             if counts["queued"] >= MAX_QUEUED:
                 raise QuotaExceeded("The queue is full. Try again later")
             run = db.execute(
@@ -389,6 +411,12 @@ class Storage:
 
 def _hash(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
+
+
+def _lock_visitor(db: Connection, visitor: bytes | None) -> None:
+    # Requests sent at once from one address are counted one after another.
+    if visitor:
+        db.execute("select pg_advisory_xact_lock(727002, %s)", [int.from_bytes(visitor[:4], signed=True)])
 
 
 def _append(db: Connection, run_id: UUID, kind: str, payload: dict) -> None:

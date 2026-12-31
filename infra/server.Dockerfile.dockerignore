@@ -1,0 +1,13 @@
+*
+!.dockerignore
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/web/package.json
+!pyproject.toml
+!uv.lock
+!services
+!fixtures/demo_store
+**/__pycache__
+**/*.pem
+**/.env*

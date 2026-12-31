@@ -5,10 +5,13 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import pytest
+from argus_api import main
 from argus_api.main import app
 from argus_worker.cases import select_cases
+from argus_worker import storage as limits
 from argus_worker.jobs import compare, delete_evidence, purge, work_once
 from argus_worker.storage import MAX_ACTIVE_PER_SESSION, MIGRATIONS, LostLease, Storage
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 REPORT = {
@@ -88,6 +91,54 @@ def test_concurrent_requests_respect_the_quota(client):
     with ThreadPoolExecutor(6) as pool:
         codes = list(pool.map(lambda _: client.post("/v1/runs", json={"demo": "repaired"}).status_code, range(6)))
     assert sorted(codes) == [202] * MAX_ACTIVE_PER_SESSION + [429] * (6 - MAX_ACTIVE_PER_SESSION)
+
+
+def test_clearing_cookies_does_not_reset_the_limits(client, monkeypatch):
+    monkeypatch.setattr(limits, "MAX_ACTIVE_PER_VISITOR", 3)
+    monkeypatch.setattr(limits, "MAX_SESSIONS_PER_VISITOR", 3)
+    new_run(client), new_run(client)
+    client.cookies.clear()
+    assert client.post("/v1/session").status_code == 204
+    new_run(client)
+    refused = client.post("/v1/runs", json={"demo": "checkout"})
+    assert refused.status_code == 429 and "network" in refused.json()["detail"]
+    client.cookies.clear()
+    assert client.post("/v1/session").status_code == 204
+    assert client.post("/v1/session").status_code == 204  # The session is kept, so this costs nothing
+    client.cookies.clear()
+    assert client.post("/v1/session").status_code == 429
+    other = TestClient(app, client=("203.0.113.9", 1))
+    with other:
+        assert other.post("/v1/session").status_code == 204
+        new_run(other)
+
+
+@pytest.mark.parametrize("name", ["MAX_DAILY", "MAX_DAILY_PER_VISITOR"])
+def test_finished_runs_count_towards_the_day(client, storage, monkeypatch, name):
+    storage.cancel(new_run(client))
+    monkeypatch.setattr(limits, name, 1)
+    assert client.post("/v1/runs", json={"demo": "checkout"}).status_code == 429
+    with storage._transaction() as db:
+        db.execute("update runs set created_at = now() - interval '25 hours'")
+    new_run(client)
+
+
+def test_one_customer_is_one_visitor(client):
+    def visitor(address):
+        return main.get_visitor(Request({"type": "http", "client": (address, 1)}))
+
+    assert visitor("2001:db8:1:2::1") == visitor("2001:db8:1:2:ffff::9") != visitor("2001:db8:1:3::1")
+    assert visitor("::ffff:203.0.113.9") == visitor("203.0.113.9") != visitor("203.0.113.8")
+
+
+def test_live_views_are_limited_and_released(client, storage, monkeypatch):
+    run = new_run(client)
+    storage.cancel(run)
+    for _ in range(3):  # Each ends, so none of them stays counted
+        assert client.get(f"/v1/runs/{run}/events").status_code == 200
+    assert not main.streams
+    monkeypatch.setattr(main, "MAX_STREAMS_PER_SESSION", 0)
+    assert client.get(f"/v1/runs/{run}/events").status_code == 429
 
 
 def test_cancelling_a_queued_run_is_idempotent(client, storage):
