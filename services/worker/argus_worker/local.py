@@ -10,6 +10,7 @@ import time
 import traceback
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -26,30 +27,54 @@ SECONDS = 1200
 SEE_MS = 5000
 MAX_EXPECTATIONS = 50
 MAX_LISTED = 50
+REFUSED = ("Argus refused these requests, so pages may have looked different from what visitors see. "
+           "The settings asset_hosts, apis and allow_page_writes can let them through. "
+           "If one does not matter, such as analytics, list its host in ignore_hosts.")
 
 
 class SettingsError(ValueError):
     """The owner's file has a mistake. The message says where."""
 
 
-def read_settings(text: str, base_url: str) -> tuple[Target, list[str]]:
-    """What the owner expects, and the other hosts their pages load files from."""
+@dataclass(frozen=True)
+class Settings:
+    target: Target
+    asset_hosts: list[str]  # Other hosts that pages load files from
+    apis: list[str]  # Other servers on this machine that pages call
+    page_writes: bool  # Pages may also send data by themselves
+    ignore_hosts: list[str]  # Refused, but results do not depend on them, such as analytics
+
+
+def read_settings(text: str, base_url: str) -> Settings:
     try:
         settings = json.loads(text)
     except ValueError as error:
         raise SettingsError(f"This is not valid JSON: {error}") from None
-    _shape(settings, "The file", {}, {"expect": list, "asset_hosts": list})
-    hosts = settings.get("asset_hosts", [])
-    for host in hosts:
+    _shape(settings, "The file", {}, {"expect": list, "asset_hosts": list, "apis": list, "allow_page_writes": bool,
+                                    "ignore_hosts": list})
+    apis = [_local_address(api) for api in settings.get("apis", [])]
+    for name, host in ((n, h) for n in ("asset_hosts", "ignore_hosts") for h in settings.get(n, [])):
         if not isinstance(host, str) or not host or urlsplit(f"//{host}").netloc != host or urlsplit(f"//{host}").hostname != host:
-            raise SettingsError(f"asset_hosts takes lowercase host names such as cdn.example.com, not {host!r}")
+            raise SettingsError(f"{name} takes lowercase host names such as cdn.example.com, not {host!r}")
     expect = settings.get("expect", [])
     if len(expect) > MAX_EXPECTATIONS:
         raise SettingsError(f"Only {MAX_EXPECTATIONS} expectations can be listed")
     cases = [case for number, item in enumerate(expect, 1) for case in _cases(item, f"Expectation {number}", base_url)]
     if len({c.key for c in cases}) != len(cases):
         raise SettingsError("Two expectations have the same name")
-    return Target(journeys=tuple(cases)), hosts
+    return Settings(Target(journeys=tuple(cases)), settings.get("asset_hosts", []), apis,
+                    settings.get("allow_page_writes", False), settings.get("ignore_hosts", []))
+
+
+def _local_address(text: object) -> str:
+    try:
+        parts = urlsplit(text)
+        if (parts.scheme != "http" or parts.hostname not in HOSTS or parts.path not in ("", "/") or parts.query
+                or parts.fragment or parts.username is not None or parts.port == 0):
+            raise ValueError
+    except (ValueError, AttributeError, TypeError):
+        raise SettingsError(f"{text!r} must be a server on this machine, such as http://127.0.0.1:3000") from None
+    return f"http://{parts.netloc}"
 
 
 def _shape(value: object, where: str, required: dict[str, type], optional: dict[str, type]) -> None:
@@ -62,7 +87,7 @@ def _shape(value: object, where: str, required: dict[str, type], optional: dict[
         raise SettingsError(f"{where} needs {missing[0]}")
     for name, kind in known.items():
         if name in value and (not isinstance(value[name], kind) or (kind is str and not value[name].strip())):
-            raise SettingsError(f"{where}: {name} must be a {'list' if kind is list else 'text'}")
+            raise SettingsError(f"{where}: {name} must be {({list: 'a list', str: 'a text', bool: 'true or false'})[kind]}")
 
 
 def _cases(item: object, where: str, base_url: str) -> list[Case]:
@@ -128,12 +153,19 @@ def verdict(run: Run) -> tuple[int, str]:
         return 2, f"Argus could not check {len(unchecked)} of the things you expect"
     if not run.score.pass_rate.total:
         return 2, "Argus could not check anything"
-    return 0, "Argus found no problems in what it checked"
+    unclear = sum(r.outcome is not Outcome.PASS for r in run.results)
+    left_out = f", but {unclear} check{'s' if unclear > 1 else ''} gave no clear result" if unclear else ""
+    return 0, "Argus found no problems in what it checked" + left_out
 
 
 def _line(text: str) -> str:
     # One line each: page text must not start a new block here or a command in the GitHub log.
     return " ".join(text.split())
+
+
+def refused(run: Run) -> list[str]:
+    """Requests Argus did not let through. Pages may have looked different without them."""
+    return sorted({_line(b) for r in run.results for a in r.attempts for b in a.blocked_requests})
 
 
 def summarize(run: Run, headline: str) -> str:
@@ -150,6 +182,8 @@ def summarize(run: Run, headline: str) -> str:
                   f"({', '.join(f.case_keys[:3])}{' and more' if len(f.case_keys) > 3 else ''})") for f in run.findings[:MAX_LISTED]])]
     if unclear:
         parts += [tag("h3", "Not checked"), items("ul", [_line(f"{r.case.key}: {r.reason}") for r in unclear[:MAX_LISTED]])]
+    if blocked := refused(run):
+        parts += [tag("h3", "Refused requests"), tag("p", REFUSED), items("ul", blocked[:MAX_LISTED])]
     if score.incomplete_reasons:
         parts += [tag("h3", "Why this is not a full verdict"), items("ul", [_line(r) for r in score.incomplete_reasons])]
     return "".join(Html(p) for p in parts) + "\n"
@@ -173,25 +207,28 @@ def _main(argv: list[str] | None) -> int:
     parser.add_argument("--wait", type=float, default=60, help="seconds to wait for the site to answer")
     args = parser.parse_args(argv)
 
-    parts = urlsplit(args.url)
-    if parts.scheme != "http" or parts.hostname not in HOSTS or parts.path not in ("", "/") or parts.query:
-        parser.error("Only a site on this machine can be tested, such as http://127.0.0.1:3000")
-    base_url = f"http://{parts.netloc}"
+    try:
+        base_url = _local_address(args.url)
+    except SettingsError as error:
+        parser.error(str(error))
     try:
         text = args.settings.read_text(encoding="utf-8-sig") if args.settings else "{}"
-        target, asset_hosts = read_settings(text, base_url)
+        settings = read_settings(text, base_url)
     except (OSError, UnicodeDecodeError, SettingsError) as error:
         parser.error(f"{args.settings}: {error}")
     if args.out.exists() and any(args.out.iterdir()):
         parser.error(f"{args.out} is not empty")
-    if not wait_until_up(base_url, args.wait):
-        print(f"Nothing answered at {base_url} within {args.wait:.0f} seconds")
-        return 2
+    for address in (base_url, *settings.apis):
+        if not wait_until_up(address, args.wait):
+            print(f"Nothing answered at {address} within {args.wait:.0f} seconds")
+            return 2
 
     started = datetime.now(UTC)
     args.out.mkdir(parents=True, exist_ok=True)
     limits = Limits(page_targets=args.page_targets, seconds=SECONDS)
-    run = explore(base_url, lambda: None, target, args.out, limits=limits, asset_hosts=asset_hosts)
+    run = explore(base_url, lambda: None, settings.target, args.out, limits=limits,
+                  asset_hosts=settings.asset_hosts, apis=settings.apis, page_writes=settings.page_writes,
+                  ignore_hosts=settings.ignore_hosts)
     code, headline = verdict(run)
     about = {"id": f"{started:%Y%m%dT%H%M%SZ}", "demo": base_url, "created_at": started, "parent_id": None}
     report = {"run_id": about["id"], "site": base_url} | run.as_dict()
@@ -208,6 +245,10 @@ def _main(argv: list[str] | None) -> int:
     for result in run.results:
         if result.outcome not in (Outcome.PASS, Outcome.FAIL):
             print(f"- not checked: {_line(result.case.key)}: {_line(result.reason)}")
+    if blocked := refused(run):
+        print(REFUSED)
+        for request in blocked[:MAX_LISTED]:
+            print(f"- refused: {request}")
     print(f"Report: {args.out / 'report.html'}")
     return code
 

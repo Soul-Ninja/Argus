@@ -2,7 +2,7 @@
 
 ## What the GitHub Action reports
 
-argus-test exits 0 when nothing is wrong, 1 when a problem is confirmed and 2 when an expectation could not be checked, nothing could be checked, the settings are wrong or the site never answered. It exits 3 when Argus itself fails. GitHub marks 1, 2 and 3 as failed, and the log says which it was. A capped or otherwise partial run can exit 0, and the summary then lists what is missing.
+argus-test exits 0 when nothing is wrong, 1 when a problem is confirmed and 2 when an expectation could not be checked, nothing could be checked, the settings are wrong or the site never answered. It exits 3 when Argus itself fails. GitHub marks 1, 2 and 3 as failed, and the log says which it was. A capped or otherwise partial run can exit 0, and the summary then lists what is missing. It also lists refused requests, since a page can look broken, or a check can pass on an error message, only because Argus refused something.
 
 An expectation passes when its text becomes visible within five seconds. Choose text that is not there before the steps, or the check proves nothing. A step that finds no control, or several with the same name, leaves the expectation unchecked and never counts as a failure of the site. A failure is replayed once in a new browser, but data on the site's server is not reset in between.
 

@@ -106,6 +106,9 @@ The settings file is JSON.
 | --- | --- |
 | expect | Up to 50 expectations |
 | asset_hosts | Other HTTPS hosts that pages load files from, such as cdn.example.com. Without them those files are refused |
+| apis | Other servers on the same machine that pages call, such as http://127.0.0.1:4000. The start command must start them too |
+| allow_page_writes | true lets pages send data by themselves, for example to open a session when they load. Off by default. It reaches only the site and its apis |
+| ignore_hosts | Hosts that do not matter to the result, such as analytics. They are still refused, but a refusal no longer makes a result unclear |
 
 | Part of an expectation | Meaning |
 | --- | --- |
@@ -115,7 +118,9 @@ The settings file is JSON.
 | see | The exact text that must then be visible |
 | on | Optional. ["desktop"] or ["mobile"] instead of both |
 
-A site whose pages call an API on another port cannot be tested yet, because the browser reaches only the site itself. Signing in is not supported beyond filling in a form with test data.
+The summary lists every request that was refused. Look at it after the first run, because a page may show an error only for lack of such a request. Listing an analytics host in ignore_hosts matters most: until then no failure on a page that loads it can be confirmed.
+
+Files on hosts that redirect to a changing address, as GitHub's own uploads do, cannot be allowed. WebSockets to another server are not reached. Signing in is not supported beyond filling in a form with test data.
 
 ## Hosting
 

@@ -61,10 +61,13 @@ def explore(
     monitor: Monitor = Monitor(),
     proxy: str | None = None,
     asset_hosts: Sequence[str] = (),
+    apis: Sequence[str] = (),
+    page_writes: bool = False,
+    ignore_hosts: Sequence[str] = (),
 ) -> Run:
     deadline = time.monotonic() + limits.seconds
     declared = tuple(dict.fromkeys([*(c.page for c in target.journeys), *target.scroll_budgets_ms]))
-    with Runner(base_url, reset, evidence_dir, proxy, asset_hosts) as runner:
+    with Runner(base_url, reset, evidence_dir, proxy, asset_hosts, apis, page_writes, ignore_hosts) as runner:
         reset()
         inventory = discover(
             runner,

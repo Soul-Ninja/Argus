@@ -222,8 +222,8 @@ def group_findings(results: list[CaseResult]) -> list[Finding]:
                 }
             )
         )
-        # A shared header repeats its fault on every page, and names the same controls each time.
-        place = evidence.reason if isinstance(case.expected, PageCheck) else case.page
+        # A shared header or footer repeats its fault on every page, and names the same elements each time.
+        place = evidence.reason if isinstance(case.expected, PageCheck | FitsViewport) else case.page
         signature = (place, str(case.expected), failed, tuple(evidence.alerts))
         finding = findings.get(signature)
         if finding is None:

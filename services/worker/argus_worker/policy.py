@@ -63,12 +63,13 @@ def is_template(page: str) -> bool:
 
 
 def request_violation(
-    url: str, method: str, base_url: str, writes: bool, kind: str = "document", asset_hosts: Collection[str] = ()
+    url: str, method: str, base_url: str, writes: bool, kind: str = "document",
+    asset_hosts: Collection[str] = (), apis: Collection[str] = (),
 ) -> str | None:
     """Why the browser may not send this request, or None."""
     if urlsplit(url).scheme in ("data", "blob", "about"):
         return None
-    if origin(url) != origin(base_url):
+    if origin(url) != origin(base_url) and not (kind in ASSETS and origin(url) in map(origin, apis)):
         scheme, host, port = origin(url)
         if (scheme, port) == ("https", 443) and host in asset_hosts and kind in ASSETS and method in SAFE_METHODS:
             return None

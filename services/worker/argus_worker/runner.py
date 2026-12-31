@@ -119,12 +119,16 @@ class Runner:
     """Owns one browser. Every attempt gets a fresh context, and a crashed browser is replaced."""
 
     def __init__(self, base_url: str, reset: Callable[[], None], evidence_dir: Path,
-                 proxy: str | None = None, asset_hosts: Sequence[str] = ()):
+                 proxy: str | None = None, asset_hosts: Sequence[str] = (),
+                 apis: Sequence[str] = (), page_writes: bool = False, ignore_hosts: Sequence[str] = ()):
         if proxy is None and urlsplit(base_url).hostname not in ("127.0.0.1", "localhost"):
             raise ValueError("Only loopback sites can be tested without the network gate")
         if proxy and not base_url.startswith("https://"):
             raise ValueError("Only HTTPS websites can be tested through the network gate")
-        self._proxy, self._asset_hosts = proxy, asset_hosts
+        if proxy and (apis or page_writes):
+            raise ValueError("A separate API and writes by pages are for sites on this machine only")
+        self._proxy, self._asset_hosts, self._apis, self._page_writes = proxy, asset_hosts, apis, page_writes
+        self._ignore_hosts = ignore_hosts  # Refused like any other, but the owner says results do not depend on them
         self.base_url = base_url
         self.reset = reset
         self.evidence_dir = evidence_dir
@@ -147,7 +151,9 @@ class Runner:
 
     def _start_browser(self):
         if self._browser is None or not self._browser.is_connected():
-            reachable = [urlsplit(self._proxy or self.base_url).hostname, *([] if self._proxy else self._asset_hosts)]
+            reachable = [urlsplit(self._proxy or self.base_url).hostname]
+            if not self._proxy:
+                reachable += [*self._asset_hosts, *(urlsplit(api).hostname for api in self._apis)]
             self._browser = self._playwright.chromium.launch(
                 chromium_sandbox=True,
                 # Also covers redirects, which request interception does not see.
@@ -168,9 +174,11 @@ class Runner:
 
         def note(request) -> str | None:
             kind = request.resource_type
-            reason = request_violation(request.url, request.method, self.base_url, writes, kind, self._asset_hosts)
-            if reason and kind != "ping":  # A page never sees whether its beacon arrived, so results still count
-                url = urlsplit(request.url)
+            reason = request_violation(
+                request.url, request.method, self.base_url, writes or self._page_writes, kind, self._asset_hosts, self._apis)
+            url = urlsplit(request.url)
+            # A page never sees whether its beacon arrived, so results still count
+            if reason and kind != "ping" and url.hostname not in self._ignore_hosts:
                 blocked.append(f"{request.method} {url.hostname}{url.path} ({reason})")
             return reason
 
@@ -257,6 +265,8 @@ class Runner:
         crashed: list[bool] = []
 
         def record(request, status: int | None) -> None:
+            if urlsplit(request.url).hostname in self._ignore_hosts:
+                return
             attempt.requests.append(RequestRecord(request.method, urlsplit(request.url).path, status))
 
         page.on("crash", lambda _: crashed.append(True))

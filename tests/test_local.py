@@ -50,9 +50,39 @@ def site():
     server.server_close()
 
 
-def run(tmp_path, url, *expect, monkeypatch=None):
+@pytest.fixture
+def api():
+    """A server on another port, as many sites have. It notes the requests it got."""
+    calls: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def answer(self):
+            calls.append(f"{self.command} {self.path}")
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            content = b"Desk Lamp" if self.command == "GET" else b"Saved"
+            self.send_response(204 if self.command == "OPTIONS" else 200)
+            for name, value in (("Origin", "*"), ("Headers", "*"), ("Methods", "*")):
+                self.send_header(f"Access-Control-Allow-{name}", value)
+            self.send_header("Content-Length", "0" if self.command == "OPTIONS" else str(len(content)))
+            self.end_headers()
+            if self.command != "OPTIONS":
+                self.wfile.write(content)
+
+        do_GET = do_POST = do_OPTIONS = answer
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}", calls
+    server.shutdown()
+    server.server_close()
+
+
+def run(tmp_path, url, *expect, **more):
     settings = tmp_path / "argus.json"
-    settings.write_text(json.dumps({"expect": list(expect)}), encoding="utf-8")
+    settings.write_text(json.dumps({"expect": list(expect)} | more), encoding="utf-8")
     code = main([url, "--settings", str(settings), "--out", str(tmp_path / "out"), "--page-targets", "2", "--wait", "5"])
     return code, json.loads((tmp_path / "out/report.json").read_text(encoding="utf-8"))
 
@@ -77,6 +107,12 @@ def outcomes(report):
     ({"expect": [SEARCH, SEARCH]}, "same name"),
     ({"asset_hosts": ["https://cdn.example.com"]}, "host names"),
     ({"asset_hosts": ["a.example, EXCLUDE *"]}, "host names"),
+    ({"ignore_hosts": ["*.example.com/x"]}, "ignore_hosts takes"),
+    ({"apis": ["http://api.example.com"]}, "on this machine"),
+    ({"apis": ["https://127.0.0.1:4000"]}, "on this machine"),
+    ({"apis": ["http://127.0.0.1:4000/v1"]}, "on this machine"),
+    ({"apis": [4000]}, "on this machine"),
+    ({"allow_page_writes": "yes"}, "true or false"),
 ])
 def test_mistakes_in_the_settings_are_explained(settings, message):
     with pytest.raises(SettingsError, match=message):
@@ -84,14 +120,15 @@ def test_mistakes_in_the_settings_are_explained(settings, message):
 
 
 def test_an_expectation_covers_both_screens_unless_told_otherwise():
-    target, hosts = read_settings(json.dumps({
+    settings = read_settings(json.dumps({
         "asset_hosts": ["cdn.example.com"], "expect": [SEARCH, SEARCH | {"name": "Menu", "on": ["mobile"]}]}), BASE)
-    assert [c.key for c in target.journeys] == [
+    assert [c.key for c in settings.target.journeys] == [
         "expect:Search works:desktop", "expect:Search works:mobile", "expect:Menu:mobile"]
-    assert hosts == ["cdn.example.com"]
+    assert settings.asset_hosts == ["cdn.example.com"]
 
 
-@pytest.mark.parametrize("url", ["https://example.com", "http://example.com", "http://127.0.0.1:80/shop", "http://localhost.example.com"])
+@pytest.mark.parametrize("url", ["https://example.com", "http://example.com", "http://127.0.0.1:80/shop", "http://localhost.example.com",
+                                 "http://me@localhost:3000", "http://localhost:99999"])
 def test_only_this_machine_can_be_tested(url, capsys):
     with pytest.raises(SystemExit):
         main([url])
@@ -146,6 +183,63 @@ def test_an_expectation_may_start_at_a_redirect(site, tmp_path):
     site["/"], site["/start"] = "<p>Hello</p>", ">/"
     code, report = run(tmp_path, site["url"], {"name": "hello", "open": "/start", "see": "Hello"})
     assert code == 0 and {o for o, _ in outcomes(report).values()} == {"pass"}
+
+
+CALLS = """<p id="list"></p><p id="note"></p><button onclick="send('note')">Save</button><script>
+const show = (id) => (r) => r.text().then((t) => { document.getElementById(id).textContent = t; });
+const send = (id) => fetch("%s/items", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"}).then(show(id));
+fetch("%s/items").then(show("list"));%s</script>"""
+
+
+def test_a_separate_api_is_used_only_when_it_is_listed(site, api, tmp_path):
+    address, calls = api
+    site["/"] = CALLS % (address, address, "")
+    listed = {"name": "list", "open": "/", "see": "Desk Lamp", "on": ["desktop"]}
+    saved = {"name": "save", "open": "/", "steps": [{"click": "Save"}], "see": "Saved", "on": ["desktop"]}
+    for name, more in (("without", {}), ("with", {"apis": [address]})):
+        (tmp_path / name).mkdir()
+        code, report = run(tmp_path / name, site["url"], listed, saved, **more)
+        seen = {key: outcome for key, (outcome, _) in outcomes(report).items()}
+        if more:
+            assert code == 0 and set(seen.values()) == {"pass"}, report["findings"]
+            assert "POST /items" in calls and "GET /items" in calls
+        else:
+            assert code == 2 and set(seen.values()) == {"blocked"}
+            assert not any("/items" in call for call in calls)
+
+
+def test_a_page_writes_by_itself_only_when_allowed(site, api, tmp_path, capsys):
+    address, calls = api
+    site["/"] = CALLS % (address, address, "send('note').catch(() => {});")
+    for allowed in (False, True):
+        folder = tmp_path / str(allowed)
+        folder.mkdir()
+        run(folder, site["url"], apis=[address], allow_page_writes=allowed)
+        assert "GET /items" in calls and ("POST /items" in calls) is allowed
+        assert ("- refused: POST 127.0.0.1/items (writes are not approved)" in capsys.readouterr().out) is not allowed
+
+
+def test_analytics_can_be_ignored_so_a_real_fault_counts(site, tmp_path, capsys):
+    site["/"] = """<div style="width:500px">wide</div><script src="https://stats.example.com/a.js"></script>"""
+    for ignored in ([], ["stats.example.com"]):
+        folder = tmp_path / str(len(ignored))
+        folder.mkdir()
+        code, report = run(folder, site["url"], ignore_hosts=ignored)
+        said = capsys.readouterr().out
+        if ignored:
+            assert code == 1 and "refused" not in said
+            assert [f["case_keys"] for f in report["findings"]] == [["fits:/:mobile"]]
+            assert "a.js" not in report["findings"][0]["symptom"]
+        else:
+            assert code == 0 and "but 1 check gave no clear result" in said and "refused: GET stats.example.com/a.js" in said
+
+
+def test_a_shared_footer_that_is_too_wide_is_one_problem(site, tmp_path):
+    footer = '<footer style="width:500px">Follow us</footer>'
+    site["/"], site["/about"] = '<a href="/about">About</a>' + footer, "<p>About us</p>" + footer
+    code = main([site["url"], "--out", str(tmp_path / "out"), "--page-targets", "4"])
+    [finding] = json.loads((tmp_path / "out/report.json").read_text(encoding="utf-8"))["findings"]
+    assert code == 1 and finding["case_keys"] == ["fits:/:mobile", "fits:/about:mobile"]
 
 
 def test_page_text_cannot_leave_its_place(site, tmp_path, monkeypatch, capsys):

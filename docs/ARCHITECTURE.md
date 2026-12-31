@@ -95,7 +95,7 @@ File locations are guesses from names. They sit under code in the report, apart 
 
 action.yml installs Argus on GitHub's machine, starts the site and runs argus-test. It uses the same discovery, planner, runner, scoring and report as every other run, without the API, queue, database or dashboard. The report is an artifact of the workflow run and the summary page shows the verdict.
 
-The machine takes the place of the runner container. It holds only the owner's repository and is discarded after the job. Only a site on 127.0.0.1 or localhost can be tested, so no ownership proof is needed. The browser can reach that site and the asset hosts in the settings file, and nothing else. General checks only read. A listed expectation may submit forms, because the owner wrote its steps, but only to that site. What the site's own server then does is up to the owner. Chromium's sandbox stays on, for which the action lifts an Ubuntu restriction on that machine.
+The machine takes the place of the runner container. It holds only the owner's repository and is discarded after the job. Only a site on 127.0.0.1 or localhost can be tested, so no ownership proof is needed. The browser can reach that site and the hosts and local APIs in the settings file, and nothing else. General checks only read, unless the owner lets pages send data by themselves. A listed expectation may submit forms, because the owner wrote its steps, but only to that site and its APIs. What the site's own server then does is up to the owner. Chromium's sandbox stays on, for which the action lifts an Ubuntu restriction on that machine.
 
 Page text is untrusted in the log and the summary too. It is escaped, kept on one line and printed while GitHub's log commands are off.
 
