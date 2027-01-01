@@ -121,7 +121,7 @@ The public website is a landing page and, at /app, a workspace for people who si
 
 **Results** — The checks inside a page are copied from the worker by make_probes.py, apart from the one for missing names, which is simpler and counts only clear cases. A failure is reported only when a second visit in a fresh browser window sees it too. A page that turns robots away, stays almost empty or still shows a loading screen after nine seconds is called uncertain. Pages that were found but not opened are listed. Pages come from links, one from each part of the website first, so a page that nothing links to is not found.
 
-**Limits** — One test at a time for everyone, six a day for an account, about 65 seconds for looking around and 150 for using the features. Each of the two counts as one test.
+**Limits** — One test at a time for everyone, six a day for an account, about 65 seconds for looking around and 150 for using the features. Each of the two counts as one test. Argus also stops asking its models after 5,000 neurons a day, half of the account's free amount, so that other projects on the same account keep working.
 
 ## Isolation and privacy
 

@@ -54,3 +54,38 @@ assert.equal(doubt({ verdict: "passed", evidence: "“1 Like”" }, tried, ["now
 await assert.rejects(ask(undefined, "", "", { required: [] }), NoMind);
 await assert.rejects(ask({ run: async () => { throw new Error("3036: you have used up your daily free allocation of 10,000 neurons"); } }, "", "", { required: [] }), /comes back at midnight/);
 for (const bad of ["x", "{}", JSON.stringify({ tests: ["t1"] }), JSON.stringify({ changes: true, tests: ["t9"] })]) assert.throws(() => readChoice(bad, { start: "/", tests: [{ id: "t1" }] }), Refused);
+
+// The day's share of AI, counted with the same statements in a real database.
+const { DatabaseSync } = await import("node:sqlite");
+const { ration } = await import("../services/checker/agent.js");
+const db = new DatabaseSync(":memory:");
+db.exec("create table thought (day text primary key, neurons real not null)");
+const sql = (query, ...values) => db.prepare(query).all(...values), spent = () => sql("select day, neurons from thought");
+let day = "2027-01-02", calls = 0, reply = { response: "{}", usage: { prompt_tokens: 100_000, completion_tokens: 10_000 } };
+const gemma = "@cf/google/gemma-4-26b-a4b-it", input = { messages: [{ role: "user", content: "x".repeat(400) }] };
+const model = { run: async () => { calls++; return reply; } }, rationed = ration(model, sql, () => day);
+await rationed.run(gemma, input);
+assert.equal(Math.round(spent()[0].neurons), 1182); // 909.1 for reading and 272.73 for writing
+reply = { response: "y".repeat(4000) }; // Without a count it is estimated, and never free
+await rationed.run(gemma, input);
+assert.ok(spent()[0].neurons > 1182 + 27);
+// An answer that makes no sense counts too
+reply = { response: "not json", usage: { prompt_tokens: 1000, completion_tokens: 0 } };
+const before = spent()[0].neurons;
+await assert.rejects(ask(rationed, "", "", { required: [] }), NoMind);
+assert.ok(spent()[0].neurons > before);
+sql("update thought set neurons = 4999");
+await rationed.run(gemma, input);
+assert.ok(spent()[0].neurons > 5000);
+calls = 0;
+await assert.rejects(ask(rationed, "", "", { required: [] }), /free AI is used up/);
+assert.equal(calls, 0); // At the limit no model is asked, not even the next one
+day = "2027-01-03";
+await rationed.run(gemma, input);
+assert.ok(calls === 1 && spent().length === 1 && spent()[0].day === day && spent()[0].neurons < 50);
+// An answer that comes after Argus stopped waiting still counts
+const slowly = ration({ run: () => new Promise((done) => setTimeout(() => done({ response: "{}", usage: { prompt_tokens: 1e5, completion_tokens: 0 } }), 60)) }, sql, () => day);
+await assert.rejects(ask(slowly, "", "", { required: [] }, { ms: 10, models: [gemma] }), NoMind);
+await new Promise((done) => setTimeout(done, 100));
+assert.ok(spent()[0].neurons > 900);
+assert.equal(ration(undefined, sql, () => day), undefined);

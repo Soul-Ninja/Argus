@@ -13,6 +13,32 @@ export const MAX_STEPS = 14;
 /** There is no model to ask, or today's free amount is used up. */
 export class NoMind extends Error {}
 
+const USED_UP = "Today's free AI is used up. It comes back at midnight UTC.";
+
+// Cloudflare measures AI work in neurons. Its free 10,000 a day are for the whole account, and Argus leaves half for other projects.
+const NEURONS_A_DAY = 5_000;
+const PRICES = { // Neurons for a million tokens in and out
+  "@cf/google/gemma-4-26b-a4b-it": [9_091, 27_273], "@cf/zai-org/glm-4.7-flash": [5_500, 36_400], "@cf/openai/gpt-oss-120b": [31_818, 68_182],
+};
+
+/** The same models, until the day's share is used. `sql` keeps the count, so it holds for everyone. */
+export function ration(ai, sql, today) {
+  return ai && {
+    async run(model, input) {
+      const [spent] = sql("select neurons from thought where day = ?", today());
+      // Calls that are already running still finish, so the total can end slightly above the limit.
+      if (spent?.neurons >= NEURONS_A_DAY) throw new NoMind(USED_UP);
+      const answer = await ai.run(model, input), { prompt_tokens: read, completion_tokens: written } = answer?.usage ?? {};
+      const [into, out] = PRICES[model] ?? PRICES[REVIEWER], guess = (value) => JSON.stringify(value ?? "").length / 4;
+      // Counted here, so an answer that comes too late or makes no sense still counts.
+      const neurons = ((read ?? guess(input.messages)) * into + (written ?? guess(answer)) * out) / 1e6;
+      sql("delete from thought where day <> ?", today());
+      sql("insert into thought values (?, ?) on conflict (day) do update set neurons = neurons + excluded.neurons", today(), neurons);
+      return answer;
+    },
+  };
+}
+
 const text = { type: "string" };
 const shape = (properties) => ({ type: "object", properties, required: Object.keys(properties) });
 const list = (items) => ({ type: "array", items });
@@ -46,7 +72,8 @@ export async function ask(ai, system, user, schema, { most = 700, ms = 25_000, m
       if (value && schema.required.every((key) => key in value)) return value;
       trouble = new Error("The model left something out");
     } catch (error) {
-      if (/3036|4006|daily free|neurons/i.test(String(error?.message))) throw new NoMind("Today's free AI is used up. It comes back at midnight UTC.");
+      if (error instanceof NoMind) throw error;
+      if (/3036|4006|daily free|neurons/i.test(String(error?.message))) throw new NoMind(USED_UP);
       trouble = error;
     }
   }

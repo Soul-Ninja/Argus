@@ -5,7 +5,7 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import probes from "./probes.json";
-import { NoMind, readChoice, understand } from "./agent.js";
+import { NoMind, ration, readChoice, understand } from "./agent.js";
 import { STATE, useFeatures } from "./features.js";
 import { LOAD_MS, PASS, VIEWS, click, openBrowser, openTab, pathOf, pause, settle } from "./tab.js";
 import { Blocked, RISKY, Refused, choose, isPublic, readAddress, refuse, robots, sameSite } from "./rules.js";
@@ -99,7 +99,9 @@ export class Eyes extends DurableObject {
       create table if not exists runs (id text primary key, site text not null, at integer not null, passed integer, failed integer, unsure integer, events text not null);
       create table if not exists tried (run text primary key, passed integer, failed integer, unsure integer, events text not null);
       create table if not exists passes (site text primary key, pass text not null, by text not null);
+      create table if not exists thought (day text primary key, neurons real not null);
       create table if not exists used (day text not null, account integer not null, tests integer not null, primary key (day, account));`);
+    this.ai = ration(env.AI, this.sql, today);
   }
 
   async fetch(request) {
@@ -219,7 +221,7 @@ export class Eyes extends DurableObject {
   /** Looks at the website and works out what could be tested. */
   start(account, site) {
     return this.stream(account, site, async (tell, lines, pass) => {
-      const { passed, failed, unsure } = await test(new URL(site.address), this.env, tell, pass), id = crypto.randomUUID();
+      const { passed, failed, unsure } = await test(new URL(site.address), this.env.BROWSER, this.ai, tell, pass), id = crypto.randomUUID();
       // The website may have been removed in the meantime.
       this.sql("insert into runs select ?, id, ?, ?, ?, ?, ? from sites where id = ?", id, Date.now(), passed, failed, unsure, lines.join(""), site.id);
       this.sql("delete from runs where site = ? and id not in (select id from runs where site = ? order by at desc limit ?)", site.id, site.id, KEPT_RUNS);
@@ -241,7 +243,7 @@ export class Eyes extends DurableObject {
       Object.assign(browser, { tell, pass });
       try {
         // The account is used from here and never stored.
-        const { passed, failed, unsure } = await useFeatures(browser, { ai: this.env.AI, home, allowed, ...choice });
+        const { passed, failed, unsure } = await useFeatures(browser, { ai: this.ai, home, allowed, ...choice });
         this.sql("insert or replace into tried select id, ?, ?, ?, ? from runs where id = ?", passed, failed, unsure, lines.join(""), run.id);
       } finally { browser.close(); }
       tell({ saved: run.id });
@@ -313,14 +315,14 @@ async function rulesOf(url, pass) {
   return () => true;
 }
 
-async function test(asked, env, tell, pass) {
+async function test(asked, binding, ai, tell, pass) {
   tell({ step: `Looking up ${asked.hostname}` });
   await mustBePublic(asked);
   const allowed = await rulesOf(asked, pass);
   if (!allowed(asked.pathname + asked.search)) throw new Refused("This website's robots.txt asks robots to stay away from that page, so Argus did too.");
   await mustBeWelcome(asked, pass);
   tell({ step: "Opening a browser" });
-  const browser = await openBrowser(env.BROWSER, tell);
+  const browser = await openBrowser(binding, tell);
   Object.assign(browser, { tell, pass });
   const until = Date.now() + BUDGET_MS;
   const results = [], failed = [], pages = [asked], links = new Map(), digests = [];
@@ -399,7 +401,7 @@ async function test(asked, env, tell, pass) {
   if (digests.length) {
     tell({ step: "Working out what this website is for" });
     digests.sort((a, b) => (b.path === pathOf(asked)) - (a.path === pathOf(asked)));
-    try { tell({ plan: { ...await understand(env.AI, digests), start: pathOf(asked) } }); } catch (error) {
+    try { tell({ plan: { ...await understand(ai, digests), start: pathOf(asked) } }); } catch (error) {
       if (!(error instanceof NoMind)) console.error(error.stack ?? String(error));
       tell({ noplan: error instanceof NoMind ? error.message : "Argus could not work out what this website is for." });
     }
