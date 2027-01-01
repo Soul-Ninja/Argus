@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import { call, post, type Origin, type OriginRequest } from "@/lib/api";
 import { Problem } from "./problem";
@@ -57,7 +58,12 @@ export function Sites() {
         <h2>Added websites</h2>
         <Problem error={loadError} />
         {!sites && !loadError && <div className="skeleton" aria-label="Loading websites" role="status" />}
-        {sites?.length === 0 && <p className="empty">None yet. Add one to see how to prove it&apos;s yours.</p>}
+        {sites?.length === 0 && (
+          <div className="nothing">
+            <Image src="/cow.svg" width={186} height={140} alt="" unoptimized />
+            <p>None yet. Add one to see how to prove it&apos;s yours.</p>
+          </div>
+        )}
         {sites && sites.length > 0 && (
           <ul className="sites">
             {sites.map((site) => (

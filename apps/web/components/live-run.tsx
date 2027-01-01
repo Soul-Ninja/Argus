@@ -1,6 +1,7 @@
 import { artifactUrl, type Run, type RunEvent } from "@/lib/api";
 import type { Outcome } from "@/lib/report";
 import { count, describeCase, statusName } from "@/lib/text";
+import { Eyes } from "./eyes";
 import { OutcomeLabel } from "./outcome";
 
 const PHASES = ["queued", "discovering", "testing", "reporting"];
@@ -39,6 +40,7 @@ export function LiveRun({ run, events, connected }: { run: Run; events: RunEvent
       </ol>
       <p role="status">{connected ? progress : "Connection lost. The run continues, and this page will catch up."}</p>
       <progress aria-label="Checks done" max={planned || 1} value={phase === "reporting" ? planned || 1 : cases.length} />
+      <Eyes outcomes={cases.map((c) => c.outcome).reverse()} planned={planned} />
       <div className="live">
         <div>
           <h2>Latest results</h2>

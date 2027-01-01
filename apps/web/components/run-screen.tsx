@@ -5,6 +5,7 @@ import { useState } from "react";
 import { ApiError, isFinished, post, type Run } from "@/lib/api";
 import { demoName, when } from "@/lib/text";
 import { useRun } from "@/lib/use-run";
+import { Bug } from "./eyes";
 import { LiveRun } from "./live-run";
 import { Problem } from "./problem";
 import { Results } from "./results";
@@ -17,7 +18,8 @@ export function RunScreen({ id }: { id: string }) {
   if (!run) {
     if (error instanceof ApiError && (error.status === 404 || error.status === 422)) {
       return (
-        <main>
+        <main className="lost">
+          <Bug name="loads" />
           <h1>Run not found</h1>
           <p>Runs are private to the browser that started them, and that access lasts seven days.</p>
           <p><Link href="/">Start a new run</Link></p>

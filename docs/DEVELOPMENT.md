@@ -125,7 +125,9 @@ Files on hosts that redirect to a changing address, as GitHub's own uploads do, 
 
 ## Public website
 
-Preview it with python -m http.server 4173 --bind 127.0.0.1 --directory apps/site. Its eyes, finding, screenshot and sample reports come from one pair of runs of argus-test on the demo store, broken and repaired. When the checks change, run both again and update all four together, including the counts in the text and in script.js. The font is under the SIL Open Font License, kept beside it.
+Preview it with python -m http.server 4173 --bind 127.0.0.1 --directory apps/site. The peacock's 110 feathers, the finding and the sample reports come from one pair of runs of argus-test on the demo store, broken and repaired. When the checks change, run both again and update them together, including the counts in the text and in script.js. The pictures in frames are the same store in a browser. The little pages under What it checks carry one real fault each, and script.js judges them in the visitor's browser with simplified versions of the checks in page_checks.py and accessibility.py. Keep their wording the same as the runner's.
+
+DESIGN.md describes the look shared by the website, the dashboard and the HTML report. The bugs, the cow and the fonts are copied into apps/web, and the headline font into services/worker/argus_worker/fonts, because each part ships alone. The fonts are under the SIL Open Font License, kept beside them.
 
 On Cloudflare Pages, connect the repository, choose no framework, leave the build command empty and set the output directory to apps/site. The _headers file there sets the security headers, and 404.html answers addresses that do not exist. The site is at https://argus-web.pages.dev and updates after every push to main.
 

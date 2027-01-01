@@ -1,10 +1,10 @@
 import type { Demo } from "./api";
 
-export const DEMOS: Record<Demo, { name: string; about: string }> = {
-  checkout: { name: "Broken checkout", about: "Placing an order fails" },
-  catalog: { name: "Laggy catalog", about: "Scrolling the product list stalls" },
-  overflow: { name: "Mobile overflow", about: "A page spills sideways on phones" },
-  shipping: { name: "Missing page", about: "A link leads to a page that won't load" },
+export const DEMOS: Record<Demo, { name: string; about: string; bug?: string }> = {
+  checkout: { name: "Broken checkout", about: "Placing an order fails", bug: "shift" },
+  catalog: { name: "Laggy catalog", about: "Scrolling the product list stalls", bug: "speed" },
+  overflow: { name: "Mobile overflow", about: "A page spills sideways on phones", bug: "fits" },
+  shipping: { name: "Missing page", about: "A link leads to a page that won't load", bug: "loads" },
   repaired: { name: "Repaired store", about: "The same store with nothing broken" },
 };
 

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { artifactUrl } from "@/lib/api";
 import { OUTCOMES, type Attempt, type CaseResult } from "@/lib/report";
 import { count, describeCase, sentenceCase } from "@/lib/text";
+import { Eyes } from "./eyes";
 import { OutcomeLabel } from "./outcome";
 
 const FILTERS = {
@@ -25,6 +26,7 @@ export function Cases({ runId, cases }: { runId: string; cases: CaseResult[] }) 
   return (
     <section>
       <h2>All checks</h2>
+      <Eyes outcomes={cases.map((c) => c.outcome)} planned={cases.length} />
       <div className="filters">
         {NAMES.map((name) => (
           <label key={name} className="field">

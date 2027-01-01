@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { post, type Demo, type Run, type RunRequest } from "@/lib/api";
 import { DEMOS } from "@/lib/text";
+import { Bug, Eye } from "./eyes";
 import { Problem } from "./problem";
 
 export function StartRun() {
@@ -28,11 +29,12 @@ export function StartRun() {
 
   return (
     <form className="start" onSubmit={start}>
-      <fieldset>
+      <fieldset className="stores">
         <legend>Store to test</legend>
         {(Object.keys(DEMOS) as Demo[]).map((name) => (
           <label key={name} className="choice">
             <input type="radio" name="demo" value={name} checked={demo === name} onChange={() => setDemo(name)} />
+            {DEMOS[name].bug ? <Bug name={DEMOS[name].bug} /> : <Eye />}
             <span><strong>{DEMOS[name].name}</strong><small>{DEMOS[name].about}</small></span>
           </label>
         ))}

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { call, isFinished, type RunListItem } from "@/lib/api";
@@ -39,7 +40,10 @@ export function RunHistory() {
       <Problem error={error} />
       {!runs && !error && <div className="skeleton" aria-label="Loading runs" role="status" />}
       {runs?.length === 0 && (
-        <p className="empty">No runs yet. Start one and its live progress, verdict and evidence will be kept here.</p>
+        <div className="nothing">
+          <Image src="/cow.svg" width={186} height={140} alt="" unoptimized />
+          <p>No runs yet. Start one and its live progress, verdict and evidence will be kept here.</p>
+        </div>
       )}
       {runs && runs.length > 0 && (
         <>
@@ -49,7 +53,7 @@ export function RunHistory() {
                 <Link href={`/runs/${run.id}`}>
                   <span><strong>{demoName(run.demo)}</strong><small>{run.parent_id ? "Retest, " : ""}{when(run.created_at)}</small></span>
                   <span className="result">
-                    {run.verdict ?? statusName(run.status)}
+                    <span className="mark" data-verdict={run.verdict ?? run.status}>{run.verdict ?? statusName(run.status)}</span>
                     {run.score !== null && <small>Score {Math.round(run.score)}</small>}
                   </span>
                 </Link>
