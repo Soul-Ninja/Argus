@@ -2,7 +2,7 @@
 
 Give the agent an authorized site. See which pages it reached, what it tested, what failed and how to reproduce each bug.
 
-Sign in at [argus-web.pages.dev](https://argus-web.pages.dev) and give an address for a quick look at three pages. Only test websites that are yours or that you have permission to test.
+Sign in at [argus-web.pages.dev](https://argus-web.pages.dev) and give an address to watch Argus look around, say what it understood, ask what to test, and use the features you choose. Only test websites that are yours or that you have permission to test.
 
 ## Test your site on GitHub
 

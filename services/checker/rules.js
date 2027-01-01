@@ -95,18 +95,18 @@ function fits(pattern, path) {
   return !end || at === path.length || (parts.length > 1 && path.endsWith(parts.at(-1)));
 }
 
-/** Which links on a page to visit next, in the order a reader meets them. */
-export function choose(links, home, allowed, many) {
-  const seen = new Set([home.pathname.replace(/\/$/, "")]), chosen = [];
+/** The pages still to visit. One from each part of the website comes first, then the others as a reader meets them. */
+export function choose(links, home, allowed, taken) {
+  const key = (url) => url.pathname.replace(/\/(index\.(html?|php))?$/, ""), part = (url) => url.pathname.split("/")[1];
+  const seen = new Set(taken.map(key)), parts = new Set(taken.map(part)), first = [], later = [];
   for (const link of links) {
     let url;
     try { url = new URL(link); } catch { continue; }
-    const key = url.pathname.replace(/\/$/, "");
-    if (chosen.length === many) break;
-    if (url.origin !== home.origin || seen.has(key) || FILE.test(key) || RISKY.test(url.pathname + url.search) || !allowed(url.pathname + url.search)) continue;
-    seen.add(key);
+    if (url.origin !== home.origin || seen.has(key(url)) || FILE.test(key(url)) || RISKY.test(url.pathname + url.search) || !allowed(url.pathname + url.search)) continue;
+    seen.add(key(url));
     url.hash = "";
-    chosen.push(url);
+    (parts.has(part(url)) ? later : first).push(url);
+    parts.add(part(url));
   }
-  return chosen;
+  return [...first, ...later];
 }

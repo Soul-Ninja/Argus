@@ -25,6 +25,32 @@ robots(`User-agent: *\nDisallow: /${"*a".repeat(5000)}b`)(`/${"a".repeat(20000)}
 assert.ok(performance.now() - slow < 500, "A hostile pattern must not use up the time");
 
 const home = new URL("https://example.org/");
-const links = ["https://example.org/#top", "https://example.org/a", "https://example.org/a/", "https://example.org/logout", "https://other.org/b",
+const links = ["https://example.org/#top", "https://example.org/a", "https://example.org/a/", "https://example.org/index.html", "https://example.org/logout", "https://other.org/b",
   "https://example.org/file.pdf", "mailto:a@example.org", "https://example.org/private/c", "https://example.org/b?x=1#y", "https://example.org/c"];
-assert.deepEqual(choose(links, home, rules, 2).map(String), ["https://example.org/a", "https://example.org/b?x=1"]);
+assert.deepEqual(choose(links, home, rules, [home]).map(String), ["https://example.org/a", "https://example.org/b?x=1", "https://example.org/c"]);
+const shelves = ["/shoes/1", "/shoes/2", "/hats/1", "/about"].map((path) => `https://example.org${path}`);
+assert.deepEqual(choose(shelves, home, () => true, [home]).map((url) => url.pathname), ["/shoes/1", "/hats/1", "/about", "/shoes/2"]);
+assert.deepEqual(choose(shelves, home, () => true, [home, new URL(shelves[0])]).map((url) => url.pathname), ["/hats/1", "/about", "/shoes/2"]);
+
+// What a model proposes is only done when these rules allow it.
+const { allow, doubt, ask, NoMind, readChoice } = await import("../services/checker/agent.js");
+const control = (name, more) => ({ role: "button", name, to: null, state: "", off: false, types: null, mine: false, ...more });
+const page = { path: "/", controls: [control("Like"), control("Delete post"), control("Delete post", { mine: true }), control("Pay now"), control("Log out"), control("Name", { types: "text" }),
+  control("Password", { types: "password" }), control("Elsewhere", { to: "other.org" }), control("Send", { off: true }), control("Delete my account", { mine: true })] };
+const account = { email: "a@b.c", password: "secret" };
+const may = (action, target, value = "", who = null, last) => allow({ action, target, value }, page, home, rules, who, last);
+assert.equal(may("click", 0).kind, "click");
+assert.equal(may("click", 2).kind, "click");
+for (const no of [1, 3, 4, 7, 8, 9, 99, -1]) assert.ok(may("click", no).no, String(no));
+assert.ok(may("fill", 0, "x").no && may("fill", 5, "someone@real.org").no && may("fill", 5, "{{email}}").no && may("fill", 5, "{{password}}", account).no);
+assert.equal(may("fill", 5, "argus@example.com").value, "argus@example.com");
+assert.equal(may("fill", 6, "{{password}}", account).value, "secret");
+assert.ok(!may("fill", 6, "{{password}}", account).say.includes("secret"));
+assert.ok(may("open", -1, "https://other.org/").no && may("open", -1, "javascript:alert(1)").no && may("open", -1, "/private/a").no && may("open", -1, "/a").kind === "open");
+assert.ok(may("press", -1, "Enter").no && may("press", -1, "F5").no && may("press", -1, "Enter", null, { kind: "fill" }).kind === "press" && may("shell", -1, "rm").no);
+const tried = [{ kind: "click" }];
+assert.ok(doubt({ verdict: "passed", evidence: "1 like" }, [], ["1 like"]) && doubt({ verdict: "passed", evidence: "2 likes" }, tried, ["1 like"]) && doubt({ verdict: "passed", evidence: "" }, tried, ["1 like"]));
+assert.equal(doubt({ verdict: "passed", evidence: "“1 Like”" }, tried, ["now 1 like here"]), null);
+await assert.rejects(ask(undefined, "", "", { required: [] }), NoMind);
+await assert.rejects(ask({ run: async () => { throw new Error("3036: you have used up your daily free allocation of 10,000 neurons"); } }, "", "", { required: [] }), /comes back at midnight/);
+for (const bad of ["x", "{}", JSON.stringify({ tests: ["t1"] }), JSON.stringify({ changes: true, tests: ["t9"] })]) assert.throws(() => readChoice(bad, { start: "/", tests: [{ id: "t1" }] }), Refused);

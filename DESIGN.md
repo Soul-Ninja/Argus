@@ -45,6 +45,10 @@ Boxes have a 2.5px ink outline and slightly uneven corners. Buttons are pills th
 
 Motion shows what Argus does: eyes follow a bug, a check scans a page, a second try lands beside the first. Nothing on a page blocks reading while it moves. With reduced motion everything appears in its finished state.
 
+## The workspace
+
+The workspace is a quiet tool. It uses Gabarito at fixed sizes, hairline borders and white panels on a dotted ground. Colour there means a result, except yellow for starting a test and blue for a test that is running. The map is the centre: pages hang from the page that led to them, every second column sits lower so lines pass between pages, a dot marks each press, and a finished test leaves its route in the colour of its result. Actions on a website are in its three-dot menu, the account is in Settings, and deleting always asks once more.
+
 ## Where it lives
 
-The website's drawings are in apps/site/art and its styles in apps/site/style.css. The dashboard's styles are in apps/web/app/globals.css, and the report's are in html_report.py.
+The website's drawings are in apps/site/art and its styles in apps/site/style.css. The workspace adds apps/site/app.css and its map is apps/site/map.js. The dashboard's styles are in apps/web/app/globals.css, and the report's are in html_report.py.

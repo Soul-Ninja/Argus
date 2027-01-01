@@ -3,6 +3,31 @@ import worker, { Eyes as Real } from "../services/checker/worker.js";
 
 const outside = globalThis.fetch;
 
+// Stands in for the models. It knows a few tests by name and fails when a secret reaches it.
+const TESTS = ["Like it", "Reply to it", "Clear out", "Buy it", "Make things up", "Doubt it", "Keep a note"];
+const mind = {
+  async run(model, { messages: [{ content: system }, { content: asked }] }) {
+    if (/ada@club|open-sesame/.test(asked)) throw new Error("A secret reached the model");
+    const says = (value) => ({ response: JSON.stringify(value) });
+    if (system.startsWith("You plan")) return says({ purpose: "A club for lamps.", features: [], questions: ["Is it finished?"], tests: TESTS.map((title) => ({ feature: "Lamps", title, start: "/", goal: title, expected: title, impact: "High" })) });
+    if (system.startsWith("You review")) return says({ result: asked.includes("it passed") ? "works" : "broken", saw: "As the record says.", cause: "A guess", fix: "Look there" });
+    const at = (name) => Number(asked.match(new RegExp(`^(\\d+) \\w+ "${name}`, "m"))?.[1] ?? -1), step = (action, name, value = "") => ({ changed: "", expected_result: "not yet", evidence: "", next: "", action, target: at(name), value, saw: "" });
+    const end = (expected_result, evidence) => ({ ...step("finish", ""), expected_result, evidence, saw: "So it went" });
+    const title = asked.match(/^TEST (.*)$/m)[1], taken = Number(asked.match(/STEPS SO FAR \((\d+)/)[1]);
+    const script = {
+      "Like it": [step("click", "Like"), end("there", "1 like")],
+      "Reply to it": [step("click", "Reply"), end("contradicted", "nothing on the page changed")],
+      "Clear out": Array(9).fill(step("click", "Delete everything")),
+      "Buy it": Array(9).fill(step("click", "Buy now")),
+      "Make things up": [step("click", "Like"), ...Array(9).fill(end("there", "words that are nowhere"))],
+      "Doubt it": [step("click", "Like"), end("contradicted", "1 like")],
+      "Keep a note": [step("fill", "Note", "Argus test note"), step("press", "", "Enter"), step("reload", ""), end("there", "Argus test note"), step("click", "Delete Argus test note")],
+      "Sign in with the test account": [step("fill", "Email", "{{email}}"), step("fill", "Password", "{{password}}"), step("click", "Sign in"), end("there", "Hello {{email}}")],
+    }[title] ?? [end("impossible", "Club")];
+    return says(script[Math.min(taken, script.length - 1)]);
+  },
+};
+
 export class Eyes extends Real {
   constructor(ctx, env) {
     const sites = JSON.parse(env.SITES);
@@ -24,7 +49,7 @@ export class Eyes extends Real {
       if (env.LIVE !== "1" && url.hostname in sites) return outside(`http://${sites[url.hostname]}${url.pathname}`, init);
       return outside(input, init);
     };
-    super(ctx, { ...env, BROWSER: {
+    super(ctx, { ...env, AI: mind, BROWSER: {
       async fetch(address, { method } = {}) {
         if (method === "POST") return env.FULL === "1" ? new Response("Browser time limit exceeded for today", { status: 429 }) : Response.json({ sessionId: "one" });
         const { webSocketDebuggerUrl } = await (await outside(`${env.CHROME}/json/version`)).json();

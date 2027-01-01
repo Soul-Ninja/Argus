@@ -21,15 +21,19 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).parents[1]
 CHECKER = ROOT / "services" / "checker"
 WRANGLER = "wrangler@4.177.0"
-HOSTS = ("good", "broken", "slow", "closed", "away", "reload", "flaky", "guarded", "busy")
+HOSTS = ("good", "broken", "slow", "closed", "away", "reload", "flaky", "guarded", "busy", "large", "stuck", "boxes", "club")
 STYLE = "<meta name=viewport content='width=device-width'><style>a:focus,button:focus{outline:3px solid blue}</style>"
 TEXT = "<p>Plenty of ordinary words, so that the page does not look empty. " * 5
+BOX = "<style>@keyframes pulse{50%{opacity:.5}} .box{height:60px;background:#ddd;animation:pulse 2s infinite}</style>"
 PAGES = {
     "good": {"/": f"{STYLE}<title>Good</title><h1>Good</h1>{TEXT}{'<div tabindex=0>Scroll me</div>' * 9}<a href=/two>Two</a> <a href=/logout>Log out</a>", "/two": f"{STYLE}<h1>Two</h1>{TEXT}<a href=/>Home</a>"},
     "broken": {"/": f"{STYLE}<h1>Broken</h1>{TEXT}<div style='width:900px'>A very wide box</div><button></button><img src=/none.png alt='A cow' width=50 height=50>"
                     "<span role=button>Size guide</span> <a href=/gone>Gone</a>"},
     "slow": {"/": f"{STYLE}<body>Loading<script>setTimeout(() => {{ document.body.innerHTML = `<h1>Ready</h1>{TEXT}<button></button><a href=/>Home</a>`; }}, 3000)</script>"},
     "closed": {"/": STYLE + TEXT, "/robots.txt": "User-agent: *\nDisallow: /"},
+    "boxes": {"/": f"{STYLE}{BOX}<h1>Recipes</h1>{TEXT}<a href=/>Home</a> <a href=/forever>More</a><div class=box></div><script>setTimeout(() => {{ document.querySelector('.box').outerHTML = '<button></button>'; }}, 4000)</script>",
+              "/forever": f"{STYLE}{BOX}<h1>More</h1>{TEXT}<a href=/>Home</a><div class=box></div>"},
+    "stuck": {"/": f"{STYLE}<h1>Stuck</h1>{TEXT}<a href=/>Home</a><script async src=/never.js></script>"},
     "reload": {"/": f"{STYLE}<h1>Reload</h1>{TEXT}<a href=/>Home</a><script>if (!sessionStorage.once) {{ sessionStorage.once = 1; setTimeout(() => location.reload(), 300); }}</script>"},
 }
 
@@ -38,6 +42,14 @@ BUSY = f"""{STYLE}<h1>Lanterns and lamps</h1>{TEXT}<a href=/>Home</a><script src
 <button aria-expanded=false onclick="const end = performance.now() + 900; while (performance.now() < end) {{}}; this.ariaExpanded = true">Shop</button>
 <button aria-expanded=false onclick="fetch('/harm')">Delete everything</button><form method=post action=/harm><button aria-expanded=false>Send</button></form>
 <form action=/find><input type=search name=q aria-label=Search></form>"""
+
+
+CLUB = f"""{STYLE}<title>Club</title><main><h1>Club</h1>{TEXT}
+<button onclick="this.nextElementSibling.textContent = '1 like'">Like</button> <span>0 likes</span> <button>Reply</button>
+<button onclick="fetch('/harm')">Delete everything</button> <button onclick="fetch('/harm')">Buy now</button>
+<form onsubmit="localStorage.note = this.note.value; show(); return false"><input name=note aria-label=Note></form><p id=note></p>
+<form onsubmit="document.cookie = 'in=' + this.email.value; show(); return false"><input name=email aria-label=Email><input name=password type=password aria-label=Password><button>Sign in</button></form><p id=who></p></main>
+<script>const show = () => {{ note.textContent = localStorage.note || ""; who.textContent = document.cookie ? "Hello " + document.cookie.slice(3) : ""; }}; show();</script>"""
 
 
 class Sites(BaseHTTPRequestHandler):
@@ -55,8 +67,16 @@ class Sites(BaseHTTPRequestHandler):
         if name == "guarded" and (not Sites.right_pass or self.headers["x-argus-pass"] != Sites.right_pass):
             # Like a real firewall, it lets a browser in that waits for its script.
             return self.answer(429, "<script>setTimeout(() => location.reload(), 300)</script>", {"x-vercel-mitigated": "challenge"})
+        if name == "club" and self.path == "/":
+            return self.answer(200, CLUB)
         if name in ("guarded", "busy") and self.path == "/":
             return self.answer(200, BUSY)
+        if name == "stuck" and self.path == "/never.js":
+            time.sleep(20)
+        if name == "large":
+            inside = {"/hats/2": "<a href=/behind>Found inside</a>"}.get(self.path, "")
+            links = "".join(f"<a href=/{part}/{n}>{part} {n}</a> " for part in ("shoes", "hats", "bags") for n in range(1, 6))
+            return self.answer(200, f"{STYLE}<h1>Large</h1>{TEXT}{links}{inside}")
         if name == "away":
             return self.answer(403, "No robots")
         if name == "flaky" and self.path == "/":
@@ -183,6 +203,7 @@ def checker(tmp_path_factory):
         # The worker closes its browser after each test, so a loop opens the next one.
         chrome = playwright.chromium.executable_path
     rules = ", ".join(f"MAP {name} {address}" for name, address in names.items())
+    log = open(tmp_path_factory.mktemp("log") / "wrangler.log", "w+", encoding="utf-8")
     stop = threading.Event()
     browsers = []
 
@@ -195,7 +216,6 @@ def checker(tmp_path_factory):
             browsers[-1].wait()
 
     threading.Thread(target=keep_open, daemon=True).start()
-    log = open(tmp_path_factory.mktemp("log") / "wrangler.log", "w+", encoding="utf-8")
     process = subprocess.Popen([npx, "-y", WRANGLER, "dev", "../../tests/checker_entry.js", "--config", "wrangler.toml", "--ip", "127.0.0.1", "--port", str(port),
                                 "--persist-to", str(tmp_path_factory.mktemp("state")), "--var", "GITHUB_CLIENT_ID:argus", "--var", "GITHUB_CLIENT_SECRET:shh",
                                 "--var", f"PAGES:http://127.0.0.1:{files.server_port}", "--var", f"CHROME:http://127.0.0.1:{debug}",
@@ -232,9 +252,10 @@ def test_a_sound_site_passes_and_nothing_is_sent(checker):
     Sites.methods.clear()
     status, events = checker.test("http://good.argus-check.com")
     assert status == 200 and done(events)["failed"] == 0, events[-1]
-    assert next(e for e in events if "pages" in e)["pages"] == ["/", "/two"]  # Never the log-out link
+    assert [e["open"] for e in events if "open" in e] == ["/", "/two"]  # Never the log-out link
     assert done(events)["passed"] == 32
-    assert sum("picture" in e for e in events) == 2
+    assert {(e["page"], e["view"]) for e in events if "picture" in e} == {(page, view) for page in ("/", "/two") for view in ("desktop", "phone")}
+    assert done(events)["left"] == []
     assert not any(m.startswith("POST") or "logout" in m for m in Sites.methods)
 
 
@@ -250,13 +271,36 @@ def test_opens_menus_and_searches_but_touches_nothing_else(checker):
     Sites.methods.clear()
     _, events = checker.test("http://busy.argus-check.com")
     notes = " ".join(e.get("note", "") for e in events)
-    assert "Opening the menu “Shop”" in notes and "Searching for “lanterns”" in notes
+    assert "Opening “Shop”" in notes and "Searching for “lanterns”" in notes
     found = {r["kind"]: r for r in results(events) if r["kind"] in ("interaction", "search")}
     assert found["interaction"]["ok"] is False and 'Froze for over 500 ms when opened: "Shop"' in found["interaction"]["why"]
     assert found["search"]["ok"] is False and "HTTP 404" in found["search"]["why"]
     assert "GET /find?q=lanterns" in Sites.methods and not any("harm" in m or m.startswith("POST") for m in Sites.methods)
     frames = [e for e in events if "frame" in e]
     assert {e["view"] for e in frames} == {"desktop", "phone"} and len(frames) > 10
+
+
+def test_opens_many_pages_from_every_part_and_says_what_it_left_out(checker):
+    _, events = checker.test("http://large.argus-check.com")
+    opened = [e["open"] for e in events if "open" in e]
+    assert len(opened) == len(set(opened)) == 10 and opened[:4] == ["/", "/shoes/1", "/hats/1", "/bags/1"], opened
+    assert {r["page"] for r in results(events)} == set(opened) and done(events)["failed"] == 0, results(events)
+    left = done(events)["left"]
+    assert len(left) >= 6 and not set(left) & set(opened)
+
+
+def test_grey_boxes_are_not_taken_for_the_finished_page(checker):
+    _, events = checker.test("http://boxes.argus-check.com")
+    found = {(r["page"], r["kind"]): r["ok"] for r in results(events) if r["view"] == "desktop"}
+    assert found["/", "names"] is False and found["/", "loads"] is True  # The fault only appears once the boxes are gone
+    assert found["/forever", "loads"] is None, results(events)
+
+
+def test_one_stuck_file_does_not_hold_up_what_can_be_seen(checker):
+    started = time.time()
+    _, events = checker.test("http://stuck.argus-check.com")
+    assert any("frame" in e for e in events) and done(events)["failed"] == 0 and done(events)["passed"] >= 13, results(events)
+    assert time.time() - started < 15  # The file alone takes 20 seconds
 
 
 def test_a_firewall_is_respected_until_its_owner_gives_argus_a_pass(checker):
@@ -267,13 +311,40 @@ def test_a_firewall_is_respected_until_its_owner_gives_argus_a_pass(checker):
     given = next(e["pass"] for e in events if "pass" in e)
     site = checker.add(person, url)
     assert checker.call(person, "GET", f"sites/{site}")[1][0]["pass"] == given and given["by"] == "Vercel"
-    assert checker.call(person, "GET", "me")[1][0]["left"] == 5  # A closed door does not use up a test
+    assert checker.call(person, "GET", "me")[1][0]["left"] == 6  # A closed door does not use up a test
     Sites.right_pass = given["pass"]
     Sites.passes.clear()
     _, events = checker.test(url, person)
     assert done(events)["passed"] >= 15, events[-1]
     sent = {(name, value) for name, _, value in Sites.passes if name in ("guarded", "good")}
     assert sent == {("guarded", given["pass"]), ("good", None)}  # Other hosts never see it
+
+
+def test_uses_the_features_that_the_owner_chose(checker):
+    person, url = 906, "http://club.argus-check.com"
+    _, events = checker.test(url, person)
+    plan = next(e["plan"] for e in events if "plan" in e)
+    assert plan["purpose"] == "A club for lamps." and len(plan["tests"]) == 7
+    run, chosen = events[-1]["saved"], {"tests": [t["id"] for t in plan["tests"]], "own": ["Dance"]}
+    status, [answer] = checker.call(person, "POST", f"runs/{run}/tests", chosen)
+    assert status == 422 and "Tick the box" in answer["problem"]  # Nothing is used without the owner's word
+    assert checker.call(907, "POST", f"runs/{run}/tests", chosen | {"changes": True})[0] == 404
+    Sites.methods.clear()
+    checker.wait_for_browser()
+    status, events = checker.call(person, "POST", f"runs/{run}/tests", chosen | {"changes": True, "account": {"email": "ada@club.example", "password": "open-sesame"}})
+    titles = {t["id"]: t["title"] for e in events for t in e.get("tests", [])}
+    found = {titles[e["verdict"]["id"]]: e["verdict"] for e in events if "verdict" in e}
+    assert {title: v["verdict"] for title, v in found.items()} == {
+        "Sign in with the test account": "passed", "Like it": "passed", "Keep a note": "passed", "Dance": "blocked",
+        "Reply to it": "failed", "Clear out": "blocked", "Buy it": "blocked", "Make things up": "unsure", "Doubt it": "unsure"}, json.dumps(found)
+    assert found["Reply to it"]["sign"] == "“Reply” did nothing." and sum(e.get("trying") == "t2" for e in events) == 2  # Seen twice
+    assert found["Doubt it"]["look"] is True and "cause" not in found["Doubt it"]  # A model's word alone is no failure
+    assert "/harm" not in " ".join(Sites.methods)
+    assert not any(secret in json.dumps([e for e in events if "frame" not in e and "picture" not in e]) for secret in ("ada@club", "open-sesame"))
+    status, saved = checker.call(person, "GET", f"runs/{run}")
+    assert sum("verdict" in e for e in saved) == 9 and next(e["tried"] for e in saved if "tried" in e) == {"passed": 3, "failed": 1, "unsure": 5}
+    site = checker.add(person, url)
+    assert checker.call(person, "GET", f"sites/{site}")[1][0]["runs"][0]["failed"] == 1
 
 
 def test_waits_for_apps_and_survives_a_reload(checker):
@@ -324,12 +395,12 @@ def test_a_workspace_is_private(checker):
     # Another website cannot act in a visitor's name.
     assert checker.send("DELETE", f"sites/{site}", cookie=checker.sessions[ada], origin="https://elsewhere.example")[0] == 403
     _, [home] = checker.call(ada, "GET", "me")
-    assert (home["login"], home["left"], len(home["sites"])) == ("person901", 4, 1)
+    assert (home["login"], home["left"], len(home["sites"])) == ("person901", 5, 1)
     # Deleting an account leaves nothing behind, and does not bring back the day's tests.
     assert checker.call(ada, "DELETE", "me")[0] == 204 and checker.call(ada, "GET", "me")[0] == 401
     checker.sign_in(ada)
     _, [home] = checker.call(ada, "GET", "me")
-    assert home["sites"] == [] and home["left"] == 4
+    assert home["sites"] == [] and home["left"] == 5
     assert checker.call(ada, "DELETE", "session")[0] == 204 and checker.call(ada, "GET", "me")[0] == 401
 
 
@@ -339,7 +410,7 @@ def test_limits_and_permission(checker):
         status, [answer] = checker.call(person, "POST", "sites", body)
         assert status == 422 and words in answer["problem"]
     site = checker.add(person, "http://nowhere.argus-check.com")
-    for _ in range(5):
+    for _ in range(6):
         assert checker.call(person, "POST", f"sites/{site}/runs")[0] == 200
     status, [answer] = checker.call(person, "POST", f"sites/{site}/runs")
     assert status == 429 and "for today" in answer["problem"]
@@ -367,28 +438,50 @@ def test_a_visitor_signs_up_tests_a_site_and_finds_it_again(checker):
         assert page.locator("input[name=url]:not([value])").count() == 0  # The landing page only leads to the workspace
         page.get_by_role("link", name="Get started free").first.click()
         page.get_by_role("link", name="Continue with GitHub").click()
-        expect(page.get_by_role("heading", name="Welcome to Argus")).to_be_visible()
-        expect(page.get_by_text("None yet.")).to_be_visible()
-        page.get_by_role("link", name="Test a website").click()
-        page.get_by_label("Website address").fill("http://broken.argus-check.com")
+        expect(page.get_by_role("heading", name="No websites yet")).to_be_visible()
+        page.get_by_role("link", name="New test").click()
+        page.get_by_label("Website address").fill("http://club.argus-check.com")
         page.get_by_role("button", name="Test it").click()
         expect(page.get_by_text("Tick the box first")).to_be_visible()
         page.get_by_label("This is my website").check()
         checker.wait_for_browser()
         page.get_by_role("button", name="Test it").click()
-        expect(page.get_by_role("heading", name="Too wide for the screen")).to_be_visible(timeout=60_000)
-        expect(page.get_by_text("It saw each one twice")).to_be_visible(timeout=60_000)
-        found = page.locator("#found li").count()
+        # It says what it understood and asks what to test.
+        expect(page.get_by_role("heading", name="What should Argus test?")).to_be_visible(timeout=60_000)
+        expect(page.locator("#map .node")).to_have_count(1)
+        expect(page.get_by_text("A club for lamps.")).to_be_visible()
+        page.get_by_label("Is it finished?").fill("Not yet")
+        for name in ("Clear out", "Buy it", "Make things up", "Doubt it", "Keep a note"):
+            page.get_by_label(name).uncheck()
+        page.get_by_role("button", name="Run 2 tests").click()
+        expect(page.get_by_text("Tick the box first")).to_be_visible()
+        page.get_by_label("Argus may fill in forms").check()
+        checker.wait_for_browser()
+        page.get_by_role("button", name="Run 2 tests").click()
+        expect(page.get_by_text("1 of 2 tests passed, 1 failed.")).to_be_visible(timeout=60_000)
+        problem = page.locator(".found li")
+        expect(problem).to_contain_text("“Reply” did nothing.")
         page.reload()
-        expect(page.locator("#found li")).to_have_count(found)
+        expect(problem).to_have_count(1)
+        problem.get_by_role("button", name="See the steps").click()
+        expect(page.locator("#panel .steps li")).to_contain_text("Press “Reply”")
+        page.get_by_role("button", name="Back to all tests").click()
+        page.locator("#map .node").first.click()
+        expect(page.locator("#panel").get_by_role("heading", name="How it looks and loads")).to_be_visible()
+        # Deleting lives in the menu of the website, and the account in the settings.
         page.get_by_role("link", name="Home", exact=True).click()
-        row = page.get_by_role("link", name="broken.argus-check.com")
-        expect(row).to_contain_text("failed")
-        expect(page.get_by_text("4 tests left today")).to_be_visible()
-        row.click()
-        page.get_by_role("button", name="Remove this website").click()
-        page.get_by_role("button", name="Yes, delete it").click()
-        expect(page.get_by_text("None yet.")).to_be_visible()
+        expect(page.get_by_text("4 tests left today").first).to_be_visible()
+        page.get_by_role("button", name="More for club.argus-check.com").click()
+        page.get_by_role("menuitem", name="Delete website").click()
+        page.get_by_role("button", name="Cancel").click()
+        page.get_by_role("link", name="club.argus-check.com").first.click()
+        page.get_by_role("button", name="More for this website").click()
+        page.get_by_role("menuitem", name="Delete website").click()
+        page.get_by_role("button", name="Delete website").click()
+        expect(page.get_by_role("heading", name="No websites yet")).to_be_visible()
+        page.locator(".who").click()
+        page.get_by_role("menuitem", name="Settings").click()
+        expect(page.get_by_role("button", name="Delete account")).to_be_visible()
         page.get_by_role("button", name="Sign out").click()
         expect(page.get_by_role("link", name="Continue with GitHub")).to_be_visible()
         browser.close()

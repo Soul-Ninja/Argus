@@ -14,6 +14,10 @@ GITHUB_CLIENT_ID = "Ov23liT93py5klYwEXX7"
 [browser]
 binding = "BROWSER"
 
+# The free plan has a daily amount of AI too, and also refuses more instead of charging.
+[ai]
+binding = "AI"
+
 [[durable_objects.bindings]]
 name = "EYES"
 class_name = "Eyes"

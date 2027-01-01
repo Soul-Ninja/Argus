@@ -1,32 +1,32 @@
 /**
  * The workspace behind the public website: sign-in, the websites of each account, and their tests.
  * A test opens a website in Cloudflare's browser and streams back what Argus sees, one JSON object per line.
- * It looks at pages, presses Tab, opens closed menus and tries a search box. It never submits any other form.
+ * First it only looks: it presses Tab, opens closed menus and tries a search box. Then, if the owner agrees, it uses the features.
  */
 import { DurableObject } from "cloudflare:workers";
 import probes from "./probes.json";
+import { NoMind, readChoice, understand } from "./agent.js";
+import { STATE, useFeatures } from "./features.js";
+import { LOAD_MS, PASS, VIEWS, click, openBrowser, openTab, pathOf, pause, settle } from "./tab.js";
 import { Blocked, RISKY, Refused, choose, isPublic, readAddress, refuse, robots, sameSite } from "./rules.js";
 
-const PAGES = 3; // Home and two more
-const TESTS_A_DAY = 5; // For one account
+const PAGES = 10;
+const AT_ONCE = 3; // Pages open side by side, each on a desktop and a phone
+const TESTS_A_DAY = 6; // For one account
 const MAX_SITES = 10;
 const KEPT_RUNS = 10; // For each website
 const SESSION_DAYS = 30;
 const BUDGET_MS = 65_000; // Of browser time for one test. The free plan has ten minutes a day for everyone
-const LOAD_MS = 12_000;
-const PASS = "x-argus-pass"; // The owner's firewall lets requests with the right value through
+const RETRY_MS = 22_000; // Kept free of new pages, to try failures again
+const MAX_SAVED = 1_600_000; // Letters in one result. A row holds two million bytes
 const MAX_STOPS = 200; // Tab presses on a page
-const VIEWS = {
-  desktop: { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false },
-  phone: { width: 375, height: 812, deviceScaleFactor: 1, mobile: true },
-};
 const LOOKS = {
   loads: ["Page loads", ["desktop", "phone"]], speed: ["Server answers promptly", ["desktop"]],
   shift: ["Content stays in place", ["desktop", "phone"]], fits: ["Page fits the screen", ["desktop", "phone"]],
   images: ["Images load", ["desktop"]], names: ["Controls and images have names", ["desktop", "phone"]],
   clipped: ["Text isn't cut off", ["desktop", "phone"]], covered: ["Nothing covers a control", ["desktop", "phone"]],
   keyboard: ["Works with the keyboard", ["desktop"]], focus: ["Keyboard focus is visible", ["desktop"]],
-  interaction: ["Menus open without freezing", ["desktop"]], search: ["Search answers", ["desktop"]],
+  interaction: ["Menus and tabs open without freezing", ["desktop", "phone"]], search: ["Search answers", ["desktop"]],
 };
 // The site is not wrong to answer a robot like this, so nothing about it can be said.
 const TURNED_AWAY = [401, 403, 407, 429, 503];
@@ -46,20 +46,7 @@ const UNNAMED = `() => {${probes.describe}
   return {wrong: [...controls.filter((e) => !named(e)), ...pictures].filter((e) => shown(e) && !out(e)).slice(0, 20).map(describe)};
 }`;
 
-// Apps often show a loading screen first. Waits until the page stops changing, and longer while it is almost empty.
-const SETTLE = `(async () => {
-  const size = () => [document.body?.innerText.trim().length ?? 0, document.querySelectorAll("*").length, document.querySelectorAll("a[href], button").length];
-  const start = performance.now();
-  let last = "", since = start, bare = true;
-  for (;;) {
-    const [text, , controls] = size(), now = performance.now();
-    if (size().join() !== last) { last = size().join(); since = now; }
-    bare = text < 200 && controls < 2;
-    if (now - start > 9000 || (now - since > 1200 && (!bare || now - start > 7000))) return {bare};
-    await new Promise((done) => setTimeout(done, 200));
-  }
-})()`;
-
+const LINKS = `[...document.querySelectorAll("a[href]")].slice(0, 300).map((a) => a.href)`;
 // Everything that only looks, in one trip. A check that breaks says so without stopping the others.
 const LOOK = `(async () => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -73,7 +60,7 @@ const LOOK = `(async () => {
   seen.clipped = await safely(${probes.clipped});
   seen.fits = await safely(${probes.overflow});
   seen.covered = await safely(${probes.covered});
-  seen.links = [...document.querySelectorAll("a[href]")].slice(0, 300).map((a) => a.href);
+  seen.links = ${LINKS};
   return seen;
 })()`;
 const START_KEYS = `(() => {
@@ -96,6 +83,9 @@ const cookie = (request, name) => request.headers.get("Cookie")?.match(new RegEx
 const PRIVATE = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 const say = (status, problem) => Response.json({ problem }, { status, headers: PRIVATE });
 
+// How the features did, or how the pages look when no feature was tried
+const COUNTS = "coalesce(tried.passed, runs.passed) passed, coalesce(tried.failed, runs.failed) failed, coalesce(tried.unsure, runs.unsure) unsure, tried.run is not null tried";
+
 /** One object holds the accounts and runs every test, so the limits hold for everyone. */
 export class Eyes extends DurableObject {
   busy = false;
@@ -107,6 +97,7 @@ export class Eyes extends DurableObject {
       create table if not exists sessions (key text primary key, account integer not null, ends integer not null);
       create table if not exists sites (id text primary key, account integer not null, address text not null, unique (account, address));
       create table if not exists runs (id text primary key, site text not null, at integer not null, passed integer, failed integer, unsure integer, events text not null);
+      create table if not exists tried (run text primary key, passed integer, failed integer, unsure integer, events text not null);
       create table if not exists passes (site text primary key, pass text not null, by text not null);
       create table if not exists used (day text not null, account integer not null, tests integer not null, primary key (day, account));`);
   }
@@ -127,13 +118,13 @@ export class Eyes extends DurableObject {
       if (route === "POST sites") return await this.addSite(account, request);
       const [site] = id ? this.sql("select id, address from sites where id = ? and account = ?", id, account.id) : [];
       if (what === "sites" && !site) return say(404, "That website isn't in your workspace.");
-      if (route === "GET sites/:id") return Response.json({ ...site, pass: this.sql("select pass, by from passes where site = ?", site.id)[0], runs: this.sql("select id, at, passed, failed, unsure from runs where site = ? order by at desc", site.id) }, { headers: PRIVATE });
+      if (route === "GET sites/:id") return Response.json({ ...site, pass: this.sql("select pass, by from passes where site = ?", site.id)[0], runs: this.sql(`select id, at, ${COUNTS} from runs left join tried on run = id where site = ? order by at desc`, site.id) }, { headers: PRIVATE });
       if (route === "DELETE sites/:id") return this.removeSite(site);
       if (route === "POST sites/:id/runs") return this.start(account, site);
-      if (route === "GET runs/:id") {
-        const [run] = this.sql("select runs.events from runs join sites on sites.id = runs.site where runs.id = ? and sites.account = ?", id, account.id);
-        return run ? new Response(run.events, { headers: { ...PRIVATE, "Content-Type": "application/x-ndjson" } }) : say(404, "That test isn't in your workspace.");
-      }
+      const [run] = what === "runs" ? this.sql("select runs.id, site, address, runs.events, tried.events tried from runs join sites on sites.id = runs.site left join tried on run = runs.id where runs.id = ? and sites.account = ?", id, account.id) : [];
+      if (what === "runs" && !run) return say(404, "That test isn't in your workspace.");
+      if (route === "GET runs/:id") return new Response(run.events + (run.tried ?? ""), { headers: { ...PRIVATE, "Content-Type": "application/x-ndjson" } });
+      if (route === "POST runs/:id/tests") return this.tryFeatures(account, run, (await request.text()).slice(0, 20_000));
       return say(404, "There is nothing here.");
     } catch (error) {
       if (error instanceof Refused) return say(422, error.message);
@@ -198,8 +189,8 @@ export class Eyes extends DurableObject {
   }
 
   home({ id, login }) {
-    return { login, left: TESTS_A_DAY - this.used(id), sites: this.sql(`select sites.id, address, at, passed, failed, unsure from sites
-      left join runs on runs.id = (select id from runs where site = sites.id order by at desc limit 1)
+    return { login, left: TESTS_A_DAY - this.used(id), sites: this.sql(`select sites.id, address, at, ${COUNTS} from sites
+      left join runs on runs.id = (select id from runs where site = sites.id order by at desc limit 1) left join tried on run = runs.id
       where account = ? order by at is null desc, at desc`, id) };
   }
 
@@ -218,13 +209,47 @@ export class Eyes extends DurableObject {
   }
 
   removeSite({ id }) {
+    this.sql("delete from tried where run in (select id from runs where site = ?)", id);
     this.sql("delete from runs where site = ?", id);
     this.sql("delete from passes where site = ?", id);
     this.sql("delete from sites where id = ?", id);
     return new Response(null, { status: 204, headers: PRIVATE });
   }
 
-  start({ id: account }, site) {
+  /** Looks at the website and works out what could be tested. */
+  start(account, site) {
+    return this.stream(account, site, async (tell, lines, pass) => {
+      const { passed, failed, unsure } = await test(new URL(site.address), this.env, tell, pass), id = crypto.randomUUID();
+      // The website may have been removed in the meantime.
+      this.sql("insert into runs select ?, id, ?, ?, ?, ?, ? from sites where id = ?", id, Date.now(), passed, failed, unsure, lines.join(""), site.id);
+      this.sql("delete from runs where site = ? and id not in (select id from runs where site = ? order by at desc limit ?)", site.id, site.id, KEPT_RUNS);
+      this.sql("delete from tried where run not in (select id from runs)");
+      tell({ saved: id });
+    });
+  }
+
+  /** Uses the features that the owner chose. A new try replaces the last one. */
+  tryFeatures(account, run, body) {
+    const line = run.events.split("\n").find((each) => each.startsWith('{"plan"'));
+    if (!line) throw new Refused("There is no plan for this test. Test the website again first.");
+    const { plan } = JSON.parse(line), choice = readChoice(body, plan), home = new URL(run.address);
+    return this.stream(account, { id: run.site }, async (tell, lines, pass) => {
+      tell({ tests: choice.tests });
+      tell({ step: "Opening a browser" });
+      await mustBePublic(home);
+      const allowed = await rulesOf(home, pass), browser = await openBrowser(this.env.BROWSER, tell);
+      Object.assign(browser, { tell, pass });
+      try {
+        // The account is used from here and never stored.
+        const { passed, failed, unsure } = await useFeatures(browser, { ai: this.env.AI, home, allowed, ...choice });
+        this.sql("insert or replace into tried select id, ?, ?, ?, ? from runs where id = ?", passed, failed, unsure, lines.join(""), run.id);
+      } finally { browser.close(); }
+      tell({ saved: run.id });
+    });
+  }
+
+  /** Runs one piece of work at a time and sends what happens to the visitor, a line for each event. */
+  stream({ id: account }, site, work) {
     if (this.busy) return say(429, "Argus is looking at another website. Try again in a minute.");
     if (this.used(account) >= TESTS_A_DAY) return say(429, `You have used your ${TESTS_A_DAY} tests for today. They come back at midnight UTC. The GitHub Action has no such limit.`);
     this.busy = true;
@@ -232,20 +257,16 @@ export class Eyes extends DurableObject {
     this.sql("insert into used values (?, ?, 1) on conflict do update set tests = tests + 1", today(), account);
     const { readable, writable } = new TransformStream();
     const writer = writable.getWriter(), encoder = new TextEncoder(), lines = [];
+    let size = 0;
     // Not awaited, so a visitor who closes the page does not stop the test.
     const tell = (event) => {
       const line = JSON.stringify(event) + "\n";
-      if (!event.step && !event.frame) lines.push(line);
+      if (!event.step && !event.frame && !event.doing && !(event.picture && size + line.length > MAX_SAVED)) { lines.push(line); size += line.length; }
       writer.write(encoder.encode(line)).catch(() => {});
     };
     this.ctx.waitUntil((async () => {
       try {
-        const [known] = this.sql("select pass from passes where site = ?", site.id);
-        const { passed, failed, unsure } = await test(new URL(site.address), this.env, tell, known?.pass);
-        // The website may have been removed in the meantime.
-        this.sql("insert into runs select ?, id, ?, ?, ?, ?, ? from sites where id = ?", crypto.randomUUID(), Date.now(), passed, failed, unsure, lines.join(""), site.id);
-        this.sql("delete from runs where site = ? and id not in (select id from runs where site = ? order by at desc limit ?)", site.id, site.id, KEPT_RUNS);
-        tell({ saved: true });
+        await work(tell, lines, this.sql("select pass from passes where site = ?", site.id)[0]?.pass);
       } catch (error) {
         const known = error instanceof Refused;
         if (!known) console.error(error.stack ?? String(error));
@@ -302,109 +323,109 @@ async function test(asked, env, tell, pass) {
   const browser = await openBrowser(env.BROWSER, tell);
   Object.assign(browser, { tell, pass });
   const until = Date.now() + BUDGET_MS;
-  const results = [];
-  const failed = [];
-  let stopped = false, bare = false;
+  const results = [], failed = [], pages = [asked], links = new Map(), digests = [];
+  let home = asked, stopped = false, bare = false, open = 0, jobs = [];
+  const waiting = () => choose(links.keys(), home, allowed, [...pages, home]);
+
+  async function look(url, from) {
+    const page = pathOf(url), first = url === asked;
+    tell({ open: page, from });
+    tell({ step: `Looking at ${page}` });
+    const found = (more, now) => { if (first && now) home = now; more.forEach((link) => links.has(link) || links.set(link, page)); fill(); };
+    const both = await Promise.all(Object.keys(VIEWS).map((view) => visit(browser, url, view, { first, found }).catch((error) => {
+      if (first) throw error;
+      return gone("Argus could not finish looking at this page", null);
+    })));
+    if (first) {
+      const [{ judged: { loads: { ok, why } }, blocked }] = both;
+      if (blocked) throw new Blocked(`${why}. Its protection against robots is probably on.`, "");
+      if (ok === null && !("bare" in both[0])) throw new Refused(`${why}, so Argus can't judge it.`);
+    }
+    both.forEach((seen, i) => {
+      const view = Object.keys(VIEWS)[i];
+      bare ||= !!seen.bare;
+      if (seen.digest) digests.push(seen.digest);
+      if (seen.picture) tell({ picture: seen.picture, view, page });
+      for (const [kind, { ok, why }] of Object.entries(seen.judged)) {
+        const result = { kind, check: LOOKS[kind][0], page, view, ok, why };
+        results.push(result);
+        if (ok === false) failed.push(result);
+        else tell({ result });
+      }
+    });
+    tell({ looked: page });
+  }
+  /** Opens the next pages while there is room and time. Called whenever links are found or a page is finished. */
+  function fill() {
+    while (open < AT_ONCE && pages.length < PAGES) {
+      const [next] = waiting();
+      if (!next) return;
+      if (Date.now() > until - RETRY_MS) { stopped = true; return; }
+      pages.push(next);
+      start(next, [...links].find(([link]) => pathOf(new URL(link)) === pathOf(next))?.[1]);
+    }
+  }
+  function start(url, from) {
+    open++;
+    // An error is kept until its turn below, so that none goes unheard.
+    jobs.push(look(url, from).then(() => null, (error) => error).then((error) => { open--; if (!error) fill(); return error; }));
+  }
   try {
-    let pages = [asked];
-    for (let i = 0; i < pages.length; i++) {
-      if (Date.now() > until - LOAD_MS) { stopped = true; break; }
-      tell({ step: `Looking at ${pathOf(pages[i])} on a desktop and a phone` });
-      const [desktop, phone] = await Promise.all(["desktop", "phone"].map((view) => visit(browser, pages[i], view, i === 0)));
-      if (i === 0) {
-        const { ok, why } = desktop.judged.loads;
-        if (desktop.blocked) throw new Blocked(`${why}. Its protection against robots is probably on.`, "");
-        if (ok === null) throw new Refused(`${why}, so Argus can't judge it.`);
-        if (ok) {
-          const home = new URL(desktop.url);
-          pages = [home, ...choose(desktop.links, home, allowed, PAGES - 1)];
-          tell({ title: desktop.title, address: home.href, pages: pages.map(pathOf) });
-          tell({ note: `Found ${desktop.links.length} links. ${pages.length > 1 ? `Going on to ${pages.slice(1).map(pathOf).join(" and ")}` : "None of them lead to another page to look at"}` });
+    start(asked);
+    while (jobs.length) { const error = await jobs.shift(); if (error) throw error; }
+    // A failure only counts when a second, fresh visit sees it too. Fewer pages are open now, so a busy browser is not the cause.
+    jobs = [...new Set(failed.map((r) => `${r.view} ${r.page}`))].map((key) => failed.filter((r) => `${r.view} ${r.page}` === key));
+    await Promise.all([1, 2].map(async () => {
+      for (let mine; (mine = jobs.shift());) {
+        const [{ page, view }] = mine;
+        let again = null;
+        if (Date.now() < until - LOAD_MS / 2) {
+          tell({ step: `Trying ${page} again in a fresh browser window` });
+          again = await visit(browser, pages.find((p) => pathOf(p) === page), view, { only: mine.map((r) => r.kind) }).catch(() => null);
+        } else stopped = true;
+        for (const result of mine) {
+          const second = again?.judged[result.kind];
+          if (second?.ok !== false) Object.assign(result, { ok: null, why: again ? `${result.why}. A second try did not see it, so this is not certain` : `${result.why}. There was no time to try it again` });
+          tell({ result });
         }
       }
-      for (const [view, seen] of [["desktop", desktop], ["phone", phone]]) {
-        bare ||= !!seen.bare;
-        if (seen.picture) tell({ picture: seen.picture, view, page: pathOf(pages[i]) });
-        for (const [kind, { ok, why }] of Object.entries(seen.judged)) {
-          const result = { kind, check: LOOKS[kind][0], page: pathOf(pages[i]), view, ok, why };
-          results.push(result);
-          if (ok === false) failed.push(result);
-          else tell({ result });
-        }
-      }
-    }
-    // A failure only counts when a second, fresh visit sees it too.
-    for (const key of new Set(failed.map((r) => `${r.view} ${r.page}`))) {
-      const mine = failed.filter((r) => `${r.view} ${r.page}` === key);
-      let again = null;
-      if (Date.now() < until - LOAD_MS / 2) {
-        tell({ step: `Trying ${mine[0].page} again in a fresh browser window` });
-        again = await visit(browser, pages.find((p) => pathOf(p) === mine[0].page), mine[0].view, mine.some((r) => r.kind === "interaction" || r.kind === "search"));
-      } else stopped = true;
-      for (const result of mine) {
-        const second = again?.judged[result.kind];
-        if (second?.ok !== false) Object.assign(result, { ok: null, why: again ? `${result.why}. A second try did not see it, so this is not certain` : `${result.why}. There was no time to try it again` });
-        tell({ result });
-      }
-    }
+    }));
   } finally {
     browser.close();
   }
   const count = (ok) => results.filter((r) => r.ok === ok).length;
-  const done = { passed: count(true), failed: count(false), unsure: count(null), stopped, bare };
+  const done = { passed: count(true), failed: count(false), unsure: count(null), stopped, bare, left: waiting().slice(0, 50).map(pathOf) };
   tell({ done });
+  if (digests.length) {
+    tell({ step: "Working out what this website is for" });
+    digests.sort((a, b) => (b.path === pathOf(asked)) - (a.path === pathOf(asked)));
+    try { tell({ plan: { ...await understand(env.AI, digests), start: pathOf(asked) } }); } catch (error) {
+      if (!(error instanceof NoMind)) console.error(error.stack ?? String(error));
+      tell({ noplan: error instanceof NoMind ? error.message : "Argus could not work out what this website is for." });
+    }
+  }
   return done;
 }
 
-const pathOf = (url) => url.pathname + url.search;
+const gone = (why, ok = false, blocked = false) => ({ judged: { loads: { ok, why } }, blocked });
 
-/** One page in a window of its own, with no cookies from the one before. */
-async function visit(browser, url, view, first) {
-  const { browserContextId } = await browser.send("Target.createBrowserContext");
-  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank", browserContextId });
-  const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
-  const send = (method, params, ms) => browser.send(method, params, sessionId, ms);
-  const read = async (expression, ms = 15_000) => {
-    const { result, exceptionDetails } = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, ms);
-    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-    return result.value;
-  };
-  const gone = (why, ok = false, blocked = false) => ({ judged: { loads: { ok, why } }, links: [], blocked });
+/**
+ * One page in a window of its own, with no cookies from the one before. It tells `found` which links it meets.
+ * With `only`, it takes just the steps that those checks need.
+ */
+async function visit(browser, url, view, { first = false, found = () => {}, only }) {
+  const wants = (...kinds) => !only || kinds.some((kind) => only.includes(kind));
   const where = pathOf(url), note = (text) => browser.tell({ note: text, view, page: where });
-  // A moving picture of the page. Each frame is only asked for after the last, so there are about two a second.
-  let latest, painted = false;
-  const stopWatching = browser.on("Page.screencastFrame", sessionId, ({ data, sessionId: frame }) => {
-    latest = data;
-    if (painted) browser.tell({ frame: data, view, page: where });
-    setTimeout(() => send("Page.screencastFrameAck", { sessionId: frame }).catch(() => {}), 400);
-  });
+  const tab = await openTab(browser, url, view, { frame: (frame) => browser.tell({ frame, view, page: where }) }), { send, read, sessionId } = tab;
   try {
-    await send("Page.enable");
-    await send("Emulation.setDeviceMetricsOverride", VIEWS[view]);
-    await send("Emulation.setFocusEmulationEnabled", { enabled: true });
-    if (browser.pass) {
-      // Only the website itself may see its pass, never the other hosts that its pages load from.
-      browser.on("Fetch.requestPaused", sessionId, ({ requestId, request }) => {
-        const headers = Object.entries({ ...request.headers, [PASS]: browser.pass }).map(([name, value]) => ({ name, value: String(value) }));
-        send("Fetch.continueRequest", { requestId, headers }).catch(() => {});
-      });
-      await send("Fetch.enable", { patterns: [{ urlPattern: `${url.origin}/*` }] });
-    }
-    await send("Page.startScreencast", { format: "jpeg", quality: 45, maxWidth: view === "desktop" ? 720 : 300, maxHeight: 600 });
-    // Until the page has painted something, there is only an empty tab to see.
-    const stopListening = browser.on("Page.lifecycleEvent", sessionId, ({ name }) => {
-      if (name !== "firstContentfulPaint") return;
-      stopListening();
-      setTimeout(() => { painted = true; if (latest) browser.tell({ frame: latest, view, page: where }); }, 500);
-    });
-    await send("Page.setLifecycleEventsEnabled", { enabled: true });
     note("Opening the page");
-    await send("Browser.setDownloadBehavior", { behavior: "deny", browserContextId }).catch(() => {});
-    const loaded = browser.once("Page.loadEventFired", sessionId, LOAD_MS);
+    let whole = false;
+    const loaded = browser.once("Page.loadEventFired", sessionId, LOAD_MS).then((value) => { whole = value; });
     const { errorText } = await send("Page.navigate", { url: url.href }, LOAD_MS).catch(() => ({ errorText: "no answer in time" }));
     if (errorText === "net::ERR_BLOCKED_BY_CLIENT") return gone("The browser refuses pages without https", null);
     if (errorText) return gone(`The page did not open (${errorText.replace("net::", "")})`);
-    const whole = await loaded;
+    // One slow file must not hold up a page that can already be seen.
+    await Promise.race([loaded, tab.drawn.then(() => pause(2000))]);
     // Checked before waiting for anything else. Some protections would let a patient browser in, but the answer was no.
     const answer = await read("performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0").catch(() => 0);
     if (TURNED_AWAY.includes(answer)) return gone(`The website turned Argus away with HTTP ${answer}`, null, true);
@@ -412,7 +433,7 @@ async function visit(browser, url, view, first) {
     let seen, settled;
     for (let attempt = 0; !seen; attempt++) {
       try {
-        settled = await read(SETTLE);
+        settled = await read(settle());
         seen = await read(LOOK);
       } catch (error) {
         // Some pages reload themselves once after they open, which ends whatever was being read.
@@ -421,26 +442,35 @@ async function visit(browser, url, view, first) {
     }
     const now = new URL(seen.url);
     if (refuse(now) || !sameSite(now, url)) {
+      if (!first) return gone(`The page leads to another address, ${now.hostname}, which is not part of this website`, null);
       if (!refuse(now)) throw new Refused(`That address leads to another website, ${now.hostname}. Paste that address if you have permission to test it.`);
       throw new Refused("That address leads somewhere Argus may not go.");
     }
     const loads = { ok: seen.status < 400, why: `The page responded with HTTP ${seen.status || 200}` };
+    const unfinished = loads.ok && settled.busy;
     const judged = { loads };
-    let picture;
+    let picture, digest;
     if (loads.ok) {
+      if (view === "desktop" && !only) digest = await read(STATE).then(({ text, controls }) => ({ path: where, text, controls }), () => null);
+      found(seen.links, view === "desktop" && now);
       Object.assign(judged, judge(seen));
-      if (first) picture = await photograph(send, read, view);
-      note("Scrolling through it");
-      await read(SCROLL);
-      if (!whole) judged.images = { ok: null, why: "The page was still loading after 12 seconds" };
-      if (view === "desktop") Object.assign(judged, await keys(send, read, note));
-      if (view === "desktop" && first) Object.assign(judged, await menus(send, read, note), await search(browser, sessionId, send, read, note));
+      const early = !whole;
+      if (!only) picture = await photograph(send, read, view, first);
+      if (wants("images")) {
+        note("Scrolling through it");
+        await read(SCROLL);
+      }
+      // Pictures that were still on their way are looked at once more.
+      if (early) judged.images = whole ? judge({ images: await read(`(${probes.images})()`) }).images : { ok: null, why: "The page was still loading after Argus had looked at everything else" };
+      if (view === "desktop" && wants("keyboard", "focus")) Object.assign(judged, await keys(send, read, note));
+      if (wants("interaction")) Object.assign(judged, await menus(send, read, note, found));
+      if (view === "desktop" && (first || only?.includes("search"))) Object.assign(judged, await search(browser, sessionId, send, read, note));
+      if (unfinished) judged.loads = { ok: null, why: "The page still showed that it was loading after 9 seconds, so Argus may not have seen all of it" };
       for (const kind of Object.keys(judged)) if (!LOOKS[kind][1].includes(view)) delete judged[kind];
     }
-    return { judged, picture, bare: settled.bare, url: seen.url, title: seen.title, links: seen.links ?? [] };
+    return { judged, picture, digest, bare: settled.bare };
   } finally {
-    stopWatching();
-    browser.send("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
+    tab.close();
   }
 }
 
@@ -474,59 +504,59 @@ const SCROLL = `(async () => {
   await wait(400);
 })()`;
 
-async function photograph(send, read, view) {
+async function photograph(send, read, view, large) {
   const { width, height } = VIEWS[view];
   await read("scrollTo({top: 0, left: 0, behavior: 'instant'})");
-  const shot = await send("Page.captureScreenshot", { format: "webp", quality: 60, clip: { x: 0, y: 0, width, height, scale: view === "desktop" ? 0.6 : 0.8 } }).catch(() => null);
+  const shot = await send("Page.captureScreenshot", { format: "webp", quality: 60, clip: { x: 0, y: 0, width, height, scale: (view === "desktop" ? 0.6 : 0.8) * (large ? 1 : 0.8) } }).catch(() => null);
   return shot?.data;
 }
 
 const point = (e) => `const box = ${e}.getBoundingClientRect(); return {x: box.x + box.width / 2, y: box.y + box.height / 2, name};`;
-// The next closed menu that has not been tried. Nothing in a form, and nothing that sounds like it ends or removes something.
-const MENU = (tried) => `(() => {${probes.describe}
+// A click lands on whatever is on top, so that has to be the thing itself.
+const REACHABLE = `const reachable = (e) => {
+  e.scrollIntoView({block: "center", behavior: "instant"});
+  const box = e.getBoundingClientRect(), top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+  return !!top && e.contains(top);
+};`;
+// The next closed menu or tab that has not been tried. Nothing in a form, and nothing that sounds like it ends or removes something.
+const MENU = (tried) => `(() => {${REACHABLE}
   const risky = ${RISKY}, tried = ${JSON.stringify(tried)};
   const label = (e) => (e.getAttribute("aria-label") || e.innerText || "").trim().replace(/\\s+/g, " ").slice(0, 60);
-  const menu = [...document.querySelectorAll("button[aria-expanded=false], [role=button][aria-expanded=false], summary")].find((e) => {
+  const menu = [...document.querySelectorAll("button[aria-expanded=false], [role=button][aria-expanded=false], button[aria-haspopup]:not([aria-expanded=true]), [role=tab][aria-selected=false], summary")].find((e) => {
     const box = e.getBoundingClientRect();
-    return box.width > 1 && box.height > 1 && e.checkVisibility({visibilityProperty: true, opacityProperty: true}) && !e.closest("form, details[open], [aria-hidden=true], [inert]")
-      && label(e) && !tried.includes(label(e)) && !risky.test(label(e));
+    return box.width > 1 && box.height > 1 && e.checkVisibility({visibilityProperty: true, opacityProperty: true}) && !e.closest("form, details[open], [aria-hidden=true], [inert], :disabled, [aria-disabled=true], a[href]")
+      && label(e) && !tried.includes(label(e)) && !risky.test(label(e)) && reachable(e);
   });
   if (!menu) return null;
-  menu.scrollIntoView({block: "center", behavior: "instant"});
   const name = label(menu);
   ${point("menu")}
 })()`;
-const SEARCH = `(() => {
+const SEARCH = `(() => {${REACHABLE}
   const field = [...document.querySelectorAll("input")].find((e) => {
     const box = e.getBoundingClientRect(), says = [e.type, e.name, e.id, e.placeholder, e.getAttribute("aria-label"), e.getAttribute("role")].join(" ");
     return ["text", "search", ""].includes(e.type) && /search|\\bq\\b/i.test(says) && box.width > 30 && box.height > 5 && !e.disabled && !e.readOnly && !e.value
       && e.checkVisibility({visibilityProperty: true, opacityProperty: true}) && (!e.form || e.form.method === "get");
   });
-  if (!field) return null;
+  if (!field || !reachable(field)) return null;
   // A word from the page itself, since the website should know about it.
   const words = [...document.querySelectorAll("main h1, main h2, main h3, h1, h2, h3")].flatMap((h) => h.innerText.match(/[\\p{L}]{4,}/gu) || []);
   const name = (words.find((w) => !/^(search|home|menu|welcome|with|your|from|this|that|what|trending)$/i.test(w)) || "test").toLowerCase();
-  field.scrollIntoView({block: "center", behavior: "instant"});
   ${point("field")}
 })()`;
 
-async function click(send, { x, y }) {
-  for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: type === "mouseMoved" ? 0 : 1 });
-}
-const pause = (ms) => new Promise((done) => setTimeout(done, ms));
-
-/** Opens up to three closed menus, as a visitor would, and closes each again. */
-async function menus(send, read, note) {
+/** Opens up to three closed menus and tabs, as a visitor would, and closes each again. */
+async function menus(send, read, note, found) {
   const tried = [], slow = [];
   try {
     await read(`(${probes.watch})()`);
     for (let menu; tried.length < 3 && (menu = await read(MENU(tried)));) {
       tried.push(menu.name);
-      note(`Opening the menu “${menu.name}”`);
+      note(`Opening “${menu.name}”`);
       await click(send, menu);
       const { ms } = await read(`(${probes.slowest})()`);
       if (ms > probes.freeze_ms) slow.push(menu.name);
-      await pause(700);
+      await pause(600);
+      found(await read(LINKS));
       for (const type of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
       await read("window.__argusSlow = 0");
       await pause(200);
@@ -567,10 +597,10 @@ async function keys(send, read, note) {
     const key = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 };
     // Other things can take Tab too, so the walk only ends once it has come round to where it began.
     let round = false;
-    for (let i = 1; i <= MAX_STOPS && !round; i++) {
-      await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key }, 3000);
-      await send("Input.dispatchKeyEvent", { type: "keyUp", ...key }, 3000);
-      if (i >= stops && i % 5 === 0) round = await read("window.__argusRound");
+    for (let i = 0; i < MAX_STOPS && !round; i += 5) {
+      // Sent together, since the browser keeps them in order and each answer takes a while to arrive.
+      await Promise.all(Array.from({ length: 10 }, (_, n) => send("Input.dispatchKeyEvent", { type: n % 2 ? "keyUp" : "rawKeyDown", ...key }, 5000)));
+      if (i + 5 >= stops) round = await read("window.__argusRound");
     }
     if (!round) return unsure("The Tab key did not come round to where it began, so this could not be judged");
     const { total, missed, plain } = await read(`(${probes.result})()`);
@@ -585,61 +615,3 @@ async function keys(send, read, note) {
   }
 }
 
-/** A small Chrome DevTools client. The browser does the work, so little of the free processing time is used here. */
-async function openBrowser(binding, tell) {
-  const api = "https://browser/v1/devtools/browser";
-  let answer;
-  for (let attempt = 0; ; attempt++) {
-    answer = await binding.fetch(api, { method: "POST" });
-    if (answer.ok) break;
-    const why = await answer.text();
-    if (answer.status !== 429) throw new Error(`No browser: ${answer.status} ${why.slice(0, 200)}`);
-    if (/today|daily/i.test(why)) throw new Refused("Today's free browser time is used up. It comes back at midnight UTC. The GitHub Action still works, and has no such limit.");
-    if (attempt === 2) throw new Refused("All of Argus's eyes are busy. Try again in a minute.");
-    tell({ step: "Waiting for a free browser" });
-    await new Promise((done) => setTimeout(done, 11_000));
-  }
-  const { sessionId } = await answer.json();
-  const { webSocket } = await binding.fetch(`${api}/${sessionId}`, { headers: { Upgrade: "websocket" } });
-  if (!webSocket) throw new Error("The browser did not accept a connection");
-  webSocket.accept();
-  const waiting = new Map(), listening = new Set();
-  let last = 0;
-  webSocket.addEventListener("message", ({ data }) => {
-    const message = JSON.parse(data);
-    if (message.id) {
-      const call = waiting.get(message.id);
-      waiting.delete(message.id);
-      if (message.error) call?.reject(new Error(message.error.message));
-      else call?.resolve(message.result);
-    } else for (const ear of listening) if (ear.method === message.method && ear.sessionId === message.sessionId) ear.heard(message.params);
-  });
-  webSocket.addEventListener("close", () => { for (const call of waiting.values()) call.reject(new Error("The browser closed")); });
-  return {
-    send(method, params = {}, sessionId, ms = 10_000) {
-      return new Promise((resolve, reject) => {
-        const id = ++last, timer = setTimeout(() => { waiting.delete(id); reject(new Error(`${method} took too long`)); }, ms);
-        const end = (f) => (value) => { clearTimeout(timer); f(value); };
-        waiting.set(id, { resolve: end(resolve), reject: end(reject) });
-        webSocket.send(JSON.stringify({ id, method, params, sessionId }));
-      });
-    },
-    /** Calls back for every such event until the returned function is called. */
-    on(method, sessionId, heard) {
-      const ear = { method, sessionId, heard };
-      listening.add(ear);
-      return () => listening.delete(ear);
-    },
-    /** True when the event arrives, false when it takes too long. */
-    once(method, sessionId, ms) {
-      return new Promise((done) => {
-        const ear = { method, sessionId, heard: () => end(true) }, timer = setTimeout(() => end(false), ms);
-        const end = (value) => { clearTimeout(timer); listening.delete(ear); done(value); };
-        listening.add(ear);
-      });
-    },
-    close() {
-      try { webSocket.send(JSON.stringify({ id: ++last, method: "Browser.close" })); webSocket.close(); } catch { /* Already closed */ }
-    },
-  };
-}
