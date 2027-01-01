@@ -56,19 +56,26 @@
 <div class="paste"><input type="text" id="address" name="url" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" maxlength="500" placeholder="your-website.com" aria-describedby="test-note trouble"><button class="button" type="submit"><span class="o" aria-hidden="true"></span>Test it</button></div>
 <label class="tick"><input type="checkbox" name="permission">This is my website, or I have permission to test it</label>
 <p class="trouble" id="trouble" role="alert"></p>
-<p class="small-print" id="test-note">Argus opens up to three pages, on a desktop and a phone screen. It takes about half a minute. It doesn't click, type or submit anything.</p>
+<p class="small-print" id="test-note">Argus opens up to three pages, on a desktop and a phone screen. It scrolls, opens menus and tries the search box, while you watch. It never signs in, buys or sends a form.</p>
 </form>
 </div>
 
 <div class="view" id="site" hidden>
 <div class="head"><h1 id="site-name" tabindex="-1"></h1><button type="button" class="button" id="again"><span class="o" aria-hidden="true"></span>Test again</button></div>
 <p class="trouble big" id="site-trouble" role="alert"></p>
+<div class="pass" id="pass" hidden>
+<h2>Let Argus in</h2>
+<p id="pass-why"></p>
+<ol id="pass-steps"></ol>
+<dl><div><dt>Header name</dt><dd><code>x-argus-pass</code><button type="button" class="copy-it">Copy</button></dd></div><div><dt>Value</dt><dd><code id="pass-value"></code><button type="button" class="copy-it">Copy</button></dd></div></dl>
+<p class="soft">This pass is only for this website. Argus sends it to nobody else, and removing the website here throws it away. Then press Test again.</p>
+</div>
 <div id="result">
 <p class="step" id="step" role="status"></p>
 <div class="eyes-row" id="eyes-row" role="img" aria-label="No checks finished yet"></div>
 <div class="seen">
-<div class="views" id="views"><figure class="window"><div class="blank"></div><figcaption>Desktop</figcaption></figure><figure class="phone"><div class="blank"></div></figure></div>
-<div class="verdict"><ul class="found" id="found"></ul><details id="rest" hidden><summary></summary><ul></ul></details></div>
+<div class="views" id="views"><figure class="window"><div class="blank"><span class="o" aria-hidden="true"></span></div><figcaption>Desktop</figcaption></figure><figure class="phone"><div class="blank"><span class="o" aria-hidden="true"></span></div></figure></div>
+<div class="verdict"><ul class="found" id="found"></ul><details id="diary" open><summary>What Argus did</summary><ol id="notes"></ol></details><details id="rest" hidden><summary></summary><ul></ul></details></div>
 </div>
 </div>
 <section id="history" aria-labelledby="past-title"><h2 id="past-title">Results so far</h2><div class="past" id="past"></div></section>

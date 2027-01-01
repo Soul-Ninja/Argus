@@ -21,7 +21,7 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).parents[1]
 CHECKER = ROOT / "services" / "checker"
 WRANGLER = "wrangler@4.177.0"
-HOSTS = ("good", "broken", "slow", "closed", "away", "reload", "flaky")
+HOSTS = ("good", "broken", "slow", "closed", "away", "reload", "flaky", "guarded", "busy")
 STYLE = "<meta name=viewport content='width=device-width'><style>a:focus,button:focus{outline:3px solid blue}</style>"
 TEXT = "<p>Plenty of ordinary words, so that the page does not look empty. " * 5
 PAGES = {
@@ -34,8 +34,16 @@ PAGES = {
 }
 
 
+BUSY = f"""{STYLE}<h1>Lanterns and lamps</h1>{TEXT}<a href=/>Home</a><script src=http://good.argus-check.com/other.js></script>
+<button aria-expanded=false onclick="const end = performance.now() + 900; while (performance.now() < end) {{}}; this.ariaExpanded = true">Shop</button>
+<button aria-expanded=false onclick="fetch('/harm')">Delete everything</button><form method=post action=/harm><button aria-expanded=false>Send</button></form>
+<form action=/find><input type=search name=q aria-label=Search></form>"""
+
+
 class Sites(BaseHTTPRequestHandler):
     methods: list[str] = []
+    passes: list[tuple] = []
+    right_pass = None
     visits = 0
 
     def do_GET(self):
@@ -43,6 +51,12 @@ class Sites(BaseHTTPRequestHandler):
         Sites.methods.append(f"GET {self.path}")
         if name == "127":  # robots.txt arrives from the worker, which uses the port
             name = {port: host for host, port in PORTS.items()}[self.server.server_port]
+        Sites.passes.append((name, self.path, self.headers["x-argus-pass"]))
+        if name == "guarded" and (not Sites.right_pass or self.headers["x-argus-pass"] != Sites.right_pass):
+            # Like a real firewall, it lets a browser in that waits for its script.
+            return self.answer(429, "<script>setTimeout(() => location.reload(), 300)</script>", {"x-vercel-mitigated": "challenge"})
+        if name in ("guarded", "busy") and self.path == "/":
+            return self.answer(200, BUSY)
         if name == "away":
             return self.answer(403, "No robots")
         if name == "flaky" and self.path == "/":
@@ -55,8 +69,10 @@ class Sites(BaseHTTPRequestHandler):
         Sites.methods.append(f"POST {self.path}")
         self.answer(200, "")
 
-    def answer(self, status, text):
+    def answer(self, status, text, headers={}):
         self.send_response(status)
+        for key, value in headers.items():
+            self.send_header(key, value)
         self.send_header("Content-Type", "text/plain" if self.path == "/robots.txt" else "text/html; charset=utf-8")
         self.end_headers()
         self.wfile.write(text.encode())
@@ -81,7 +97,8 @@ class NoRedirects(urllib.request.HTTPRedirectHandler):
 class Workspace:
     """Talks to the worker as different people."""
 
-    def __init__(self, url):
+    def __init__(self, url, chrome):
+        self.chrome = chrome
         self.url, self.sessions, self.people = url, {}, iter(range(1, 99))
 
     def send(self, method, path, body=None, cookie="", origin=None):
@@ -116,10 +133,19 @@ class Workspace:
     def test(self, url, person=None):
         """One whole test by someone new."""
         person = person or next(self.people)
+        self.wait_for_browser()
         try:
             return self.call(person, "POST", f"sites/{self.add(person, url)}/runs")
         finally:
-            time.sleep(1)  # The next browser needs a moment to open
+            time.sleep(1)  # The browser of this test needs a moment to close
+
+    def wait_for_browser(self):
+        for _ in range(300):
+            try:
+                return urllib.request.urlopen(f"{self.chrome}/json/version", timeout=2).close()
+            except OSError:
+                time.sleep(0.1)
+        raise AssertionError("The test browser did not open")
 
 
 def free_port() -> int:
@@ -182,7 +208,7 @@ def checker(tmp_path_factory):
             break
         except OSError:
             time.sleep(0.2)
-    yield Workspace(f"http://127.0.0.1:{port}")
+    yield Workspace(f"http://127.0.0.1:{port}", f"http://127.0.0.1:{debug}")
     stop.set()
     if sys.platform == "win32":
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
@@ -218,6 +244,36 @@ def test_each_fault_is_found_and_seen_twice(checker):
     assert failed == {("fits", "/"), ("names", "/"), ("images", "/"), ("keyboard", "/"), ("loads", "/gone")}, results(events)
     assert any("Trying /" in e.get("step", "") for e in events)
     assert any('Did not load: img "A cow"' in r["why"] for r in results(events))
+
+
+def test_opens_menus_and_searches_but_touches_nothing_else(checker):
+    Sites.methods.clear()
+    _, events = checker.test("http://busy.argus-check.com")
+    notes = " ".join(e.get("note", "") for e in events)
+    assert "Opening the menu “Shop”" in notes and "Searching for “lanterns”" in notes
+    found = {r["kind"]: r for r in results(events) if r["kind"] in ("interaction", "search")}
+    assert found["interaction"]["ok"] is False and 'Froze for over 500 ms when opened: "Shop"' in found["interaction"]["why"]
+    assert found["search"]["ok"] is False and "HTTP 404" in found["search"]["why"]
+    assert "GET /find?q=lanterns" in Sites.methods and not any("harm" in m or m.startswith("POST") for m in Sites.methods)
+    frames = [e for e in events if "frame" in e]
+    assert {e["view"] for e in frames} == {"desktop", "phone"} and len(frames) > 10
+
+
+def test_a_firewall_is_respected_until_its_owner_gives_argus_a_pass(checker):
+    person, url = 905, "http://guarded.argus-check.com"
+    Sites.right_pass = None
+    _, events = checker.test(url, person)
+    assert "turn robots away" in events[-1]["problem"] and not results(events)
+    given = next(e["pass"] for e in events if "pass" in e)
+    site = checker.add(person, url)
+    assert checker.call(person, "GET", f"sites/{site}")[1][0]["pass"] == given and given["by"] == "Vercel"
+    assert checker.call(person, "GET", "me")[1][0]["left"] == 5  # A closed door does not use up a test
+    Sites.right_pass = given["pass"]
+    Sites.passes.clear()
+    _, events = checker.test(url, person)
+    assert done(events)["passed"] >= 15, events[-1]
+    sent = {(name, value) for name, _, value in Sites.passes if name in ("guarded", "good")}
+    assert sent == {("guarded", given["pass"]), ("good", None)}  # Other hosts never see it
 
 
 def test_waits_for_apps_and_survives_a_reload(checker):
@@ -318,6 +374,7 @@ def test_a_visitor_signs_up_tests_a_site_and_finds_it_again(checker):
         page.get_by_role("button", name="Test it").click()
         expect(page.get_by_text("Tick the box first")).to_be_visible()
         page.get_by_label("This is my website").check()
+        checker.wait_for_browser()
         page.get_by_role("button", name="Test it").click()
         expect(page.get_by_role("heading", name="Too wide for the screen")).to_be_visible(timeout=60_000)
         expect(page.get_by_text("It saw each one twice")).to_be_visible(timeout=60_000)

@@ -2,10 +2,15 @@
 
 const BLOCKED_NAMES = /(^|\.)(localhost|local|internal|intranet|lan|home|corp|test|example|invalid|onion|arpa)$/;
 // A link that ends a session or removes something is never followed.
-const RISKY = /log-?_?out|sign-?_?out|delete|remove|unsubscribe|cancel|destroy/i;
+export const RISKY = /log-?_?out|sign-?_?out|delete|remove|unsubscribe|cancel|destroy/i;
 const FILE = /\.(pdf|zip|gz|rar|7z|dmg|exe|msi|apk|jpe?g|png|gif|webp|avif|svg|ico|mp[34]|webm|mov|wav|csv|xlsx?|docx?|pptx?|xml|json|txt|rss|atom|ics)$/i;
 
 export class Refused extends Error {}
+
+/** The website's own protection said no. Its owner can let Argus in with a pass. */
+export class Blocked extends Refused {
+  constructor(message, by) { super(message); this.by = by; }
+}
 
 /** The address as the visitor typed it, made exact. Throws Refused with a reason for the visitor. */
 export function readAddress(text) {

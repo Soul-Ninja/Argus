@@ -114,6 +114,7 @@ async function site(id, current) {
   $("#site-name").textContent = nameOf(found.address);
   $("#site-name").focus({ preventScroll: true });
   past(found.runs, found.runs[0]?.id);
+  showPass(found.pass);
   if (startNow === id) { startNow = ""; return run(current); }
   if (found.runs.length) await replay(found.runs[0].id, current);
 }
@@ -142,6 +143,7 @@ async function replay(id, current) {
 async function run(current) {
   again.disabled = true;
   $("#site-trouble").textContent = "";
+  $("#pass").hidden = true;
   const { id } = shown;
   try {
     const answer = await ask("POST", `sites/${id}/runs`);
@@ -156,6 +158,7 @@ async function run(current) {
       for (const line of lines) {
         const event = JSON.parse(line);
         saved ||= !!event.saved;
+        if (event.pass && current()) showPass(event.pass);
         if (event.problem) throw new Error(event.problem);
         if (current()) result.hear(event);
       }
@@ -170,22 +173,45 @@ async function run(current) {
 }
 again.addEventListener("click", () => { const mine = open; run(() => mine === open); });
 
+/** How the owner lets Argus through their own firewall. */
+function showPass(given) {
+  $("#pass").hidden = !given;
+  if (!given) return;
+  $("#pass-value").textContent = given.pass;
+  $("#pass-why").textContent = `${given.by || "Something"} in front of this website turns robots away, and Argus is one. It doesn't sneak past. If the website is yours, you can let it in once:`;
+  const steps = {
+    Vercel: ["In Vercel, open the website's project and choose Firewall. Press ⋯, then Configure.", "Press Add New and make a rule called Argus. Under If, pick the request header, with the name and value below.", "Under Then, pick Bypass. Save the rule, press Review Changes and publish them."],
+    Cloudflare: ["In Cloudflare, open the website's domain and choose Security, then Security rules.", "Create a custom rule called Argus that matches a header with the name and value below.", "Choose Skip as the action, tick the protections that are on, and deploy it."],
+  }[given.by] ?? ["Open the settings of the firewall or bot protection in front of the website.", "Add a rule that lets a request through when it has the header below.", "Save and publish it."];
+  $("#pass-steps").replaceChildren(...steps.map((text) => make("li", text)));
+}
+all(".copy-it").forEach((button) => button.addEventListener("click", async () => {
+  const text = button.previousElementSibling;
+  try { await navigator.clipboard.writeText(text.textContent); button.textContent = "Copied"; } catch { getSelection().selectAllChildren(text); button.textContent = "Press Ctrl+C"; }
+  setTimeout(() => { button.textContent = "Copy"; }, 2000);
+}));
+
 const FAULTS = {
   loads: "A page doesn't open", fits: "Too wide for the screen", covered: "A control is covered", keyboard: "The keyboard can't reach everything",
   focus: "You can't see where the keyboard is", names: "Something has no name for screen readers", images: "Pictures are missing",
   clipped: "Text is cut off", shift: "The page jumps while loading", speed: "The server is slow",
+  interaction: "A menu freezes the page", search: "The search leads to an error",
 };
 
 /** An empty result that fills as events arrive, live or from a saved test. */
 function fresh() {
   const step = $("#step"), row = $("#eyes-row"), found = $("#found"), rest = $("#rest");
-  const results = [];
+  const results = [], pictures = [];
   let planned = 0;
   $("#views").innerHTML = blank;
   row.replaceChildren();
   found.replaceChildren();
   rest.hidden = true;
   step.textContent = "";
+  const notes = $("#notes"), diary = $("#diary");
+  notes.replaceChildren();
+  diary.hidden = true;
+  diary.open = true;
   $("#result").hidden = false;
 
   function picture({ picture: data, view, page }) {
@@ -193,6 +219,25 @@ function fresh() {
     image.alt = `${page} on a ${view}, as Argus saw it`;
     image.src = `data:image/webp;base64,${data}`;
     $(view === "phone" ? "#views .phone" : "#views .window").firstElementChild.replaceWith(image);
+  }
+  /** The newest frame of the live view. The same picture is reused, so nothing flickers. */
+  function film({ frame, view, page }) {
+    const box = $(view === "phone" ? "#views .phone" : "#views .window");
+    let image = $("img.live-view", box);
+    if (!image) {
+      image = Object.assign(new Image(), { className: "live-view", alt: `Argus looking around on a ${view}` });
+      box.firstElementChild.replaceWith(image);
+      box.classList.add("on-air");
+    }
+    image.src = `data:image/jpeg;base64,${frame}`;
+    if (view === "desktop") $("figcaption", box).textContent = `Live: ${page}`;
+  }
+  function write({ note, view, page }) {
+    diary.hidden = false;
+    const item = make("li", note);
+    if (view) item.append(make("small", ` ${page}, ${view}`));
+    notes.append(item);
+    notes.scrollTop = notes.scrollHeight;
   }
   function draw() {
     const of = (ok) => results.filter((r) => r.ok === ok).length;
@@ -218,7 +263,7 @@ function fresh() {
       const item = make("li"), words = make("div");
       const pages = [...new Set(same.map((r) => r.page))], views = [...new Set(same.map((r) => r.view))];
       words.append(make("h3", FAULTS[same[0].kind]), make("p", `${same[0].why}.`), make("p", `On ${pages.join(", ")}, ${views.join(" and ")}`, "where"));
-      item.innerHTML = `<svg viewBox="-70 -62 140 70" aria-hidden="true"><use href="art/bugs.svg#${same[0].kind}" x="-70" y="-62" width="140" height="70"/></svg>`;
+      item.innerHTML = `<svg viewBox="-70 -62 140 70" aria-hidden="true"><use href="art/bugs.svg#${same[0].kind === "search" ? "loads" : same[0].kind}" x="-70" y="-62" width="140" height="70"/></svg>`;
       item.append(words);
       return item;
     }));
@@ -226,6 +271,10 @@ function fresh() {
   }
   function finish({ unsure, stopped, bare }) {
     planned = results.length;
+    diary.open = false;
+    all("#views .on-air").forEach((box) => box.classList.remove("on-air"));
+    $("#views figcaption").textContent = "Desktop";
+    pictures.forEach(picture);
     const problems = list(), pages = new Set(results.map((r) => r.page)).size;
     step.textContent = `Argus looked at ${plural(pages, "page")} and found ${problems ? plural(problems, "problem") : "no problems"}. ${problems ? "It saw each one twice before telling you." : "That covers what it looked at, not the whole website."}${stopped ? " It ran out of time, so some things were left out." : ""}`;
     if (!problems) found.replaceChildren(make("li", bare ? "A page stayed almost empty, so there was little to check. It may need a sign-in or more time than Argus gives it." : "All clear on these pages.", bare ? "calm bare" : "calm"));
@@ -242,8 +291,10 @@ function fresh() {
     draw,
     hear(event) {
       if (event.step) step.textContent = `${event.step}…`;
-      if (event.pages) planned = event.pages.length * 16;
-      if (event.picture) picture(event);
+      if (event.pages) planned = event.pages.length * 16 + 2;
+      if (event.picture) pictures.push(event);
+      if (event.frame) film(event);
+      if (event.note) write(event);
       if (event.result) { results.push(event.result); list(); }
       if (event.done) finish(event.done);
     },

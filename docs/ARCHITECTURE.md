@@ -107,11 +107,15 @@ The public website is a landing page and, at /app, a workspace for people who si
 
 **What is kept** — The account number and name, up to ten websites, and the last ten results of each with two pictures of the home page. Removing a website or the account deletes them at once. Only the day's test count stays, until the next day's first test.
 
-**What it may visit** — The visitor must confirm ownership or permission. That is a statement, not proof, so the checker stays as harmless as an ordinary visit: it never clicks, types or submits, never follows links that look like signing out or deleting, and obeys robots.txt. Unlike runs of a verified website, requests that a page makes by itself are not refused. Number addresses, other ports, private names and names that resolve to a private address are refused. So is an address that leads to another site. The name is looked up before the browser opens it, so a name that changes in between is stopped only by Cloudflare's own network.
+**What it may visit** — The visitor must confirm ownership or permission. That is a statement, not proof, so the checker stays as harmless as an ordinary visit. It scrolls, presses Tab, opens up to three closed menus outside forms and types one word from the page into a search box. It never submits another form, never touches a control or link that sounds like signing out or deleting, and obeys robots.txt. Unlike runs of a verified website, requests that a page makes by itself are not refused. Number addresses, other ports, private names and names that resolve to a private address are refused. So is an address that leads to another site. The name is looked up before the browser opens it, so a name that changes in between is stopped only by Cloudflare's own network.
+
+**Protected websites** — Argus does not get around protection against robots, even one that lets a patient browser in. When a firewall answers with a challenge, the test stops before or right after the first page and does not count. The workspace then shows a secret pass for that website. Its owner adds a firewall rule that lets requests with it in the x-argus-pass header through. Only requests to that website carry it.
+
+**Live view** — While a page is open, the browser sends about two small pictures a second, which pass to the visitor and are not kept. The notes of what Argus did are kept with the result.
 
 **Results** — The checks inside a page are copied from the worker by make_probes.py, apart from the one for missing names, which is simpler and counts only clear cases. A failure is reported only when a second visit in a fresh browser window sees it too. A page that turns robots away, never settles or stays almost empty is called uncertain.
 
-**Limits** — One test at a time for everyone, five a day for an account and 55 seconds for a test.
+**Limits** — One test at a time for everyone, five a day for an account and about 65 seconds for a test.
 
 ## Isolation and privacy
 
