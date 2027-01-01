@@ -51,7 +51,11 @@ export class Eyes extends Real {
     };
     super(ctx, { ...env, AI: mind, BROWSER: {
       async fetch(address, { method } = {}) {
-        if (method === "POST") return env.FULL === "1" ? new Response("Browser time limit exceeded for today", { status: 429 }) : Response.json({ sessionId: "one" });
+        if (method === "POST") {
+          // Cloudflare says the same for every limit, apart from how long to wait.
+          const full = env.LIVE !== "1" && (await outside(`http://${sites["good.argus-check.com"]}/full`)).ok;
+          return full ? new Response("Rate limit exceeded", { status: 429, headers: { "Retry-After": "16363" } }) : Response.json({ sessionId: "one" });
+        }
         const { webSocketDebuggerUrl } = await (await outside(`${env.CHROME}/json/version`)).json();
         return outside(webSocketDebuggerUrl.replace("ws:", "http:"), { headers: { Upgrade: "websocket" } });
       },

@@ -272,11 +272,11 @@ export class Eyes extends DurableObject {
         if (!known) console.error(error.stack ?? String(error));
         if (error instanceof Blocked) {
           this.sql("insert into passes select id, ?, ? from sites where id = ? on conflict (site) do update set by = excluded.by", random(), error.by, site.id);
-          // Nothing was tested, so it does not count towards the day.
-          if (error.early) this.sql("update used set tests = tests - 1 where day = ? and account = ?", today(), account);
           tell({ pass: this.sql("select pass, by from passes where site = ?", site.id)[0] });
         }
-        tell({ problem: known ? error.message : "Something went wrong inside Argus. This says nothing about the website." });
+        // Nothing was tested, so it does not count towards the day.
+        if (error.early) this.sql("update used set tests = tests - 1 where day = ? and account = ?", today(), account);
+        tell({ until: error.until, problem: known ? error.message : "Something went wrong inside Argus. This says nothing about the website." });
       } finally {
         this.busy = false;
         writer.close().catch(() => {});

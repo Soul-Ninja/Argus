@@ -111,8 +111,10 @@ export async function openBrowser(binding, tell) {
     if (answer.ok) break;
     const why = await answer.text();
     if (answer.status !== 429) throw new Error(`No browser: ${answer.status} ${why.slice(0, 200)}`);
-    if (/today|daily/i.test(why)) throw new Refused("Today's free browser time is used up. It comes back at midnight UTC. The GitHub Action still works, and has no such limit.");
-    if (attempt === 2) throw new Refused("All of Argus's eyes are busy. Try again in a minute.");
+    // The answer is the same for a short queue and for a used-up day. Only the time to wait tells them apart.
+    const wait = Number(answer.headers.get("Retry-After")) || 0;
+    if (wait > 120) throw Object.assign(new Refused("Today's free browser time is used up, so Argus can't open websites right now."), { early: true, until: Date.now() + wait * 1000 });
+    if (attempt === 2) throw Object.assign(new Refused("All of Argus's eyes are busy. Try again in a minute."), { early: true });
     tell({ step: "Waiting for a free browser" });
     await new Promise((done) => setTimeout(done, 11_000));
   }

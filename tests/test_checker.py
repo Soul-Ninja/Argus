@@ -57,8 +57,11 @@ class Sites(BaseHTTPRequestHandler):
     passes: list[tuple] = []
     right_pass = None
     visits = 0
+    full = False  # Whether the day's browser time is used up
 
     def do_GET(self):
+        if self.path == "/full":
+            return self.answer(200 if Sites.full else 404, "")
         name = self.headers["Host"].split(".")[0]
         Sites.methods.append(f"GET {self.path}")
         if name == "127":  # robots.txt arrives from the worker, which uses the port
@@ -72,7 +75,7 @@ class Sites(BaseHTTPRequestHandler):
         if name in ("guarded", "busy") and self.path == "/":
             return self.answer(200, BUSY)
         if name == "stuck" and self.path == "/never.js":
-            time.sleep(20)
+            time.sleep(60)
         if name == "large":
             inside = {"/hats/2": "<a href=/behind>Found inside</a>"}.get(self.path, "")
             links = "".join(f"<a href=/{part}/{n}>{part} {n}</a> " for part in ("shoes", "hats", "bags") for n in range(1, 6))
@@ -297,10 +300,10 @@ def test_grey_boxes_are_not_taken_for_the_finished_page(checker):
 
 
 def test_one_stuck_file_does_not_hold_up_what_can_be_seen(checker):
-    started = time.time()
     _, events = checker.test("http://stuck.argus-check.com")
     assert any("frame" in e for e in events) and done(events)["failed"] == 0 and done(events)["passed"] >= 13, results(events)
-    assert time.time() - started < 15  # The file alone takes 20 seconds
+    images = next(r for r in results(events) if r["kind"] == "images")
+    assert images["ok"] is None and "looked at everything else" in images["why"]  # So nothing else waited for it
 
 
 def test_a_firewall_is_respected_until_its_owner_gives_argus_a_pass(checker):
@@ -468,6 +471,17 @@ def test_a_visitor_signs_up_tests_a_site_and_finds_it_again(checker):
         page.get_by_role("button", name="Back to all tests").click()
         page.locator("#map .node").first.click()
         expect(page.locator("#panel").get_by_role("heading", name="How it looks and loads")).to_be_visible()
+        # When the day's browser time is used up, it says until when, keeps the last result and does not count.
+        Sites.full = True
+        page.get_by_role("button", name="Test again").click()
+        expect(page.get_by_text("Today's free browser time is used up")).to_contain_text("It comes back to")
+        expect(problem).to_have_count(1)
+        page.get_by_role("button", name="Change").click()
+        page.get_by_label("Argus may fill in forms").check()
+        page.get_by_role("button", name="Run 2 tests").click()
+        expect(page.get_by_text("Today's free browser time is used up")).to_be_visible()
+        expect(problem).to_have_count(1)
+        Sites.full = False
         # Deleting lives in the menu of the website, and the account in the settings.
         page.get_by_role("link", name="Home", exact=True).click()
         expect(page.get_by_text("4 tests left today").first).to_be_visible()

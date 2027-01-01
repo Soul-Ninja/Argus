@@ -69,6 +69,11 @@ function ago(at) {
   const [n, unit] = minutes < 60 ? [minutes, "minute"] : minutes < 1440 ? [Math.round(minutes / 60), "hour"] : [Math.round(minutes / 1440), "day"];
   return n ? new Intl.RelativeTimeFormat("en").format(-n, unit) : "just now";
 }
+/** A time today or tomorrow, on the visitor's own clock. */
+function when(at) {
+  const day = new Date(at).toDateString() === new Date().toDateString() ? "today" : "tomorrow";
+  return `${day} at ${new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+}
 /** A table with a heading for each column. Cells are texts or elements. */
 function table(headings, rows, className) {
   const box = make("table", "", className), head = make("thead"), body = make("tbody"), top = make("tr");
@@ -220,14 +225,18 @@ async function listen(path, body, current, mine) {
         const event = JSON.parse(line);
         if (event.saved) { saved = true; mine.id = event.saved; }
         if (event.pass && current()) showPass(event.pass);
-        if (event.problem) throw new Error(event.problem);
+        if (event.problem) throw new Error(event.problem + (event.until ? ` It comes back ${when(event.until)}.` : ""));
         if (current()) mine.hear(event);
       }
     }
     if (!saved) throw new Error("The test stopped early. Try again in a minute.");
     if (current()) { mine.end(); const { runs } = await (await ask("GET", `sites/${id}`)).json(); if (current()) past(runs, mine.id); }
   } catch (error) {
-    if (current()) { $("#site-trouble").textContent = error.message; mine.broke(); }
+    if (current()) { 
+      $("#site-trouble").textContent = error.message;
+      // When nothing new was learned, the last result is shown again.
+      if (!mine.broke() && shown.runs.length) await replay(mine.id ?? shown.runs[0].id, current).catch(() => {});
+    }
   }
   again.disabled = false;
 }
@@ -601,12 +610,12 @@ function fresh(id, live) { // live is true while events still arrive
         : plan ? "Argus has looked around. Choose what it should test." : `Argus looked at ${plural(pages.size, "page")} and found ${n ? plural(n, "problem") : "no problems"}.`;
       if (!screen || ["diary", "tests", "choose", "none"].includes(screen.kind)) overview();
     },
-    /** Something stopped the work. What was seen so far stays. */
+    /** Something stopped the work. What was seen so far stays, and false means that there was nothing new. */
     broke() {
       step.textContent = "";
-      if (!pages.size) { $("#result").hidden = true; return; }
-      if (plan && ![...tests.values()].some((t) => t.verdict)) tests = new Map();
+      if (trying ? ![...tests.values()].some((t) => t.verdict) : !checks.length) { $("#result").hidden = true; return false; }
       self.end();
+      return true;
     },
   };
   overview();
