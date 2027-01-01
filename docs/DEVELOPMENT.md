@@ -7,6 +7,7 @@ Keep the seven handoff files in place. Create implementation directories only wh
 | Path | Responsibility |
 | --- | --- |
 | apps/web | Next.js dashboard and typed API client |
+| apps/site | Public website. Plain HTML, CSS and JavaScript with no build step |
 | services/api | FastAPI routes, authorization and run persistence |
 | services/worker | Scheduler, browser adapter, model adapter, assertions and reports |
 | fixtures | Deterministic broken and repaired demo applications |
@@ -121,6 +122,12 @@ The settings file is JSON.
 The summary lists every request that was refused. Look at it after the first run, because a page may show an error only for lack of such a request. Listing an analytics host in ignore_hosts matters most: until then no failure on a page that loads it can be confirmed.
 
 Files on hosts that redirect to a changing address, as GitHub's own uploads do, cannot be allowed. WebSockets to another server are not reached. Signing in is not supported beyond filling in a form with test data.
+
+## Public website
+
+Preview it with python -m http.server 4173 --bind 127.0.0.1 --directory apps/site. Its eyes, finding, screenshot and sample reports come from one pair of runs of argus-test on the demo store, broken and repaired. When the checks change, run both again and update all four together, including the counts in the text and in script.js. The font is under the SIL Open Font License, kept beside it.
+
+On Cloudflare Pages, connect the repository, choose no framework, leave the build command empty and set the output directory to apps/site. The _headers file there sets the security headers.
 
 ## Hosting
 

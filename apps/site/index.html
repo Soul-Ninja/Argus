@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Argus: a hundred eyes on your website</title>
+<meta name="description" content="Argus opens your website in a real browser on GitHub, checks every page it finds and shows you what broke.">
+<meta property="og:title" content="Argus: a hundred eyes on your website">
+<meta property="og:description" content="A GitHub Action that tests your website in a real browser and shows you what broke.">
+<meta name="theme-color" content="#0a3045">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/ysabeau-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="script.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to the content</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="eye" viewBox="0 0 40 26" overflow="visible">
+<g class="lid">
+<path d="M1.500 13C7.500 4.800 13.300 1.800 20 1.800S32.500 4.800 38.500 13C32.500 21.200 26.700 24.200 20 24.200S7.500 21.200 1.500 13Z" fill="var(--white)" stroke="var(--ring)" stroke-width="1.700" stroke-linejoin="round"/>
+<g class="look"><circle cx="20" cy="13" r="7.400" fill="var(--iris)"/><circle cx="20" cy="13" r="3.500" fill="oklch(0.2 0.05 235)"/><circle cx="22.300" cy="10.600" r="1.300" fill="white"/></g>
+</g>
+</symbol>
+</svg>
+
+<header class="top">
+<nav aria-label="Main">
+<a class="name" href="/"><img src="icon.svg" alt="" width="36" height="36">Argus</a>
+<a href="#checks">What it checks</a>
+<a href="#setup">Set it up</a>
+<a href="https://github.com/Soul-Ninja/Argus">GitHub</a>
+</nav>
+<div class="intro">
+<div>
+<h1>A hundred eyes on your website</h1>
+<p>Argus opens your site in a real browser each time you push to GitHub. It checks every page it finds on desktop and phone, then shows you what broke and how to see it yourself.</p>
+<div class="actions"><a class="button" href="#setup">Add it to your project</a><a href="reports/broken.html">Read a real report</a></div>
+</div>
+<div>
+<div class="wall" role="img" aria-label="A wall of 110 eyes, one for each check in a real test run. Two are red because buying something failed on desktop and on phone.">
+<!-- eyes -->
+<svg viewBox="0 0 40 26" data-check="Page loads, home page on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page fits the screen, home page on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Server answers promptly, home page on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Content stays in place, home page on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Images load, home page on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Controls and images have names, home page on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Text isn&#x27;t cut off, home page on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Nothing covers a control, home page on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Works with the keyboard, home page on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Keyboard focus is visible, home page on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Menus open without freezing, home page on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page loads, home page on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page fits the screen, home page on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Content stays in place, home page on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Controls and images have names, home page on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Text isn&#x27;t cut off, home page on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Nothing covers a control, home page on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Menus open without freezing, home page on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page loads, /catalog on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page fits the screen, /catalog on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Server answers promptly, /catalog on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Content stays in place, /catalog on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Images load, /catalog on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Controls and images have names, /catalog on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Text isn&#x27;t cut off, /catalog on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Nothing covers a control, /catalog on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Works with the keyboard, /catalog on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Keyboard focus is visible, /catalog on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Menus open without freezing, /catalog on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page loads, /catalog on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page fits the screen, /catalog on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Content stays in place, /catalog on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Controls and images have names, /catalog on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Text isn&#x27;t cut off, /catalog on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Nothing covers a control, /catalog on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Menus open without freezing, /catalog on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page loads, /cart on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page fits the screen, /cart on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Server answers promptly, /cart on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Content stays in place, /cart on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Images load, /cart on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Controls and images have names, /cart on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Text isn&#x27;t cut off, /cart on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Nothing covers a control, /cart on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Works with the keyboard, /cart on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Keyboard focus is visible, /cart on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Menus open without freezing, /cart on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page loads, /cart on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page fits the screen, /cart on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Content stays in place, /cart on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Controls and images have names, /cart on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Text isn&#x27;t cut off, /cart on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Nothing covers a control, /cart on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Menus open without freezing, /cart on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page loads, /shipping on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page fits the screen, /shipping on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Server answers promptly, /shipping on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Content stays in place, /shipping on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" class="failed" data-check="Buying a notebook confirms the order, home page on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" class="failed" data-check="Buying a notebook confirms the order, home page on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Images load, /shipping on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Controls and images have names, /shipping on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Text isn&#x27;t cut off, /shipping on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Nothing covers a control, /shipping on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Works with the keyboard, /shipping on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Keyboard focus is visible, /shipping on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Menus open without freezing, /shipping on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page loads, /shipping on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page fits the screen, /shipping on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Content stays in place, /shipping on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Controls and images have names, /shipping on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Text isn&#x27;t cut off, /shipping on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Nothing covers a control, /shipping on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Menus open without freezing, /shipping on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page loads, /about on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page fits the screen, /about on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Server answers promptly, /about on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Content stays in place, /about on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Images load, /about on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Controls and images have names, /about on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Text isn&#x27;t cut off, /about on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Nothing covers a control, /about on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Works with the keyboard, /about on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Keyboard focus is visible, /about on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Menus open without freezing, /about on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page loads, /about on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page fits the screen, /about on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Content stays in place, /about on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Controls and images have names, /about on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Text isn&#x27;t cut off, /about on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Nothing covers a control, /about on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Menus open without freezing, /about on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page loads, /catalog?sort=price on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page fits the screen, /catalog?sort=price on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Server answers promptly, /catalog?sort=price on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Content stays in place, /catalog?sort=price on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Images load, /catalog?sort=price on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Controls and images have names, /catalog?sort=price on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Text isn&#x27;t cut off, /catalog?sort=price on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Nothing covers a control, /catalog?sort=price on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Works with the keyboard, /catalog?sort=price on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Keyboard focus is visible, /catalog?sort=price on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Menus open without freezing, /catalog?sort=price on desktop"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page loads, /catalog?sort=price on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Page fits the screen, /catalog?sort=price on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Content stays in place, /catalog?sort=price on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Controls and images have names, /catalog?sort=price on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Text isn&#x27;t cut off, /catalog?sort=price on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Nothing covers a control, /catalog?sort=price on phone"><use href="#eye"/></svg>
+<svg viewBox="0 0 40 26" data-check="Menus open without freezing, /catalog?sort=price on phone"><use href="#eye"/></svg>
+<!-- /eyes -->
+</div>
+<div class="reading">
+<p id="note" role="status"><strong>Each eye is one check from a real run.</strong> 108 passed. The two red ones saw that nobody could check out.</p>
+<div class="switch" role="group" aria-label="Which store to show"><button type="button" value="broken" aria-pressed="true">Broken store</button><button type="button" value="fixed" aria-pressed="false">Fixed store</button></div>
+</div>
+</div>
+</div>
+</header>
+
+<main id="content">
+<section class="caught" aria-labelledby="caught">
+<div>
+<h2 id="caught">It tells you what broke, and proves it</h2>
+<p class="lead">This is the problem behind those two red eyes. We broke the checkout of our sample store on purpose, and Argus reported this and nothing else.</p>
+<div class="finding">
+<h3>Buying a notebook doesn't confirm the order</h3>
+<dl>
+<dt>Expected</dt><dd>“Order confirmed” within 5 seconds</dd>
+<dt>Saw instead</dt><dd>“We could not place your order. Please try again.”</dd>
+<dt>Behind it</dt><dd><code>POST /api/checkout</code> answered with error 500</dd>
+<dt>Try it yourself</dt><dd><ol><li>Open the home page</li><li>Add Field Notebook to the cart</li><li>Fill in the email</li><li>Press Checkout</li></ol></dd>
+</dl>
+</div>
+<p>Argus tries a failure again in a fresh browser before it reports it. See the full report for the <a href="reports/broken.html">broken store</a> or the <a href="reports/fixed.html">fixed one</a>.</p>
+</div>
+<figure><img src="checkout-phone.png" width="375" height="812" alt="The sample store's cart on a phone. Under the Checkout button a red message says the order could not be placed." loading="lazy"><figcaption>What Argus saw on a phone. It hides whatever is typed into forms.</figcaption></figure>
+</section>
+
+<section id="checks" aria-labelledby="checks-title">
+<h2 id="checks-title">What it checks on every page</h2>
+<p class="lead">You don't write these. Argus follows your links, opens your menus and runs them on each page it finds.</p>
+<div class="checks">
+<div><h3>Can people use it?</h3><ul><li>Every linked page loads</li><li>Nothing covers a button or link</li><li>The Tab key reaches every control</li><li>You can see where the keyboard is</li><li>Buttons and images have names for screen readers</li></ul></div>
+<div><h3>Does it look right?</h3><ul><li>Pages fit a phone without sliding sideways</li><li>Text isn't cut off</li><li>Images load</li><li>Content doesn't jump while loading</li></ul></div>
+<div><h3>Does it keep up?</h3><ul><li>The server answers promptly</li><li>Menus open without freezing the page</li></ul></div>
+</div>
+</section>
+
+<section id="setup" class="own" aria-labelledby="setup-title">
+<h2 id="setup-title">Two files, and it's watching</h2>
+<p class="lead">It runs on GitHub's own machines, so there is no server to rent and no new account to make. GitHub doesn't charge public projects for that time, and private ones get some free each month.</p>
+<div class="steps">
+<div>
+<h3>1. Start Argus when you push</h3>
+<p>Save this as <code>.github/workflows/argus.yml</code>, with your own build and start commands.</p>
+<div class="code"><pre tabindex="0">name: Argus
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci &amp;&amp; npm run build
+      - uses: Soul-Ninja/Argus@main
+        with:
+          start: npm start
+          url: http://127.0.0.1:3000
+          settings: argus.json</pre><button class="copy" type="button">Copy the workflow</button></div>
+</div>
+<div>
+<h3>2. Say what should happen</h3>
+<p>Save this as <code>argus.json</code> and describe what matters on your site. Argus does the steps like a visitor would.</p>
+<div class="code"><pre tabindex="0">{
+  "expect": [
+    {
+      "name": "Searching for a lamp finds one",
+      "open": "/search",
+      "steps": [
+        { "fill": "Find a product", "with": "lamp" },
+        { "click": "Search" }
+      ],
+      "see": "Desk Lamp"
+    }
+  ]
+}</pre><button class="copy" type="button">Copy the settings</button></div>
+</div>
+</div>
+<p class="lead after">The steps really happen on the copy of your site that GitHub starts, so use test data and never a live database, payment or email service. <a href="https://github.com/Soul-Ninja/Argus/blob/main/docs/DEVELOPMENT.md#github-action">Every setting is explained on GitHub</a>.</p>
+</section>
+
+<section class="limits" aria-labelledby="limits-title">
+<div><h2 id="limits-title">What it can miss</h2><p class="lead">A clean result means Argus found nothing in what it checked. It doesn't mean your site has no bugs.</p></div>
+<ul>
+<li><strong>It found 14 of 15 bugs we planted</strong>It raised no false alarms on 15 clean pages. These were small pages we made ourselves, and some checks were written after seeing earlier misses, so expect less on a real site.</li>
+<li><strong>It can't sign in with a real account</strong>It can fill in a form with test data, but pages behind a login service stay unseen.</li>
+<li><strong>It doesn't press buttons it doesn't know</strong>One of them could delete or send something. List the steps you want it to take.</li>
+<li><strong>Public projects have public reports</strong>Anyone signed in to GitHub can download the report and its screenshots.</li>
+</ul>
+</section>
+</main>
+
+<footer>
+<p>In the Greek myth, <span lang="grc">Ἄργος Πανόπτης</span> was a giant with a hundred eyes who never closed them all at once. When he died, Hera set them in the peacock's tail.</p>
+<p><a href="https://github.com/Soul-Ninja/Argus">Argus on GitHub</a></p>
+</footer>
+</body>
+</html>

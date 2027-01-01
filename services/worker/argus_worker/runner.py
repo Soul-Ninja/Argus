@@ -296,6 +296,7 @@ class Runner:
             page.screenshot(
                 path=self.evidence_dir / name,
                 mask=[page.locator("input, textarea, select")],
+                mask_color="#8f9a96",
                 timeout=ACTION_TIMEOUT_MS,
             )
             attempt.screenshot = name
