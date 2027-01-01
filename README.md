@@ -2,6 +2,8 @@
 
 Give the agent an authorized site. See which pages it reached, what it tested, what failed and how to reproduce each bug.
 
+See it at [argus-web.pages.dev](https://argus-web.pages.dev), with two full sample reports.
+
 ## Test your site on GitHub
 
 Add this file to your repository as `.github/workflows/argus.yml`, with your own build and start commands. GitHub then tests your site on every push and pull request. No server or account besides GitHub is needed.

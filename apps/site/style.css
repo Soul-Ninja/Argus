@@ -71,6 +71,9 @@ h1 { font-size: clamp(2.875rem, 1.75rem + 4.4vw, 5.25rem); font-weight: 850; lin
 .switch button:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 .switch [aria-pressed="true"] { background: var(--gold); color: var(--deeper); text-decoration: none; }
 
+.lost .top { min-height: 100vh; }
+.lost .intro { grid-template-columns: minmax(0, 46rem); }
+
 /* Sections */
 main > section { padding: clamp(4rem, 9vw, 7.5rem) var(--edge) 0; }
 main > section:last-child { padding-bottom: clamp(4rem, 9vw, 7.5rem); }

@@ -127,7 +127,7 @@ Files on hosts that redirect to a changing address, as GitHub's own uploads do, 
 
 Preview it with python -m http.server 4173 --bind 127.0.0.1 --directory apps/site. Its eyes, finding, screenshot and sample reports come from one pair of runs of argus-test on the demo store, broken and repaired. When the checks change, run both again and update all four together, including the counts in the text and in script.js. The font is under the SIL Open Font License, kept beside it.
 
-On Cloudflare Pages, connect the repository, choose no framework, leave the build command empty and set the output directory to apps/site. The _headers file there sets the security headers.
+On Cloudflare Pages, connect the repository, choose no framework, leave the build command empty and set the output directory to apps/site. The _headers file there sets the security headers, and 404.html answers addresses that do not exist. The site is at https://argus-web.pages.dev and updates after every push to main.
 
 ## Hosting
 
