@@ -19,6 +19,7 @@
   --side: max(1.25rem, calc(50vw - 41rem));
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; scrollbar-color: var(--ink) transparent; }
 body { margin: 0; color: var(--ink); background: #fff; font: 1.125rem/1.55 Gabarito, system-ui, sans-serif; overflow-x: clip; }
 ::selection { background: var(--sun); color: var(--ink); }
@@ -64,6 +65,9 @@ main > section, footer { padding-inline: var(--side); }
 .bar nav { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.375rem 0.375rem 0.375rem 0.75rem; background: #fff; border-radius: 99px; pointer-events: auto; }
 .name { display: inline-flex; align-items: center; font: 400 1.625rem/1 var(--display); text-decoration: none; }
 .name .o { margin-right: 0.35em; }
+.enter { display: flex; align-items: center; gap: 0.5rem; }
+.sign-in { padding: 0.5rem 0.875rem; font-weight: 600; white-space: nowrap; text-decoration: none; }
+.sign-in:hover { text-decoration: underline; }
 .links { display: flex; gap: 0.25rem; font-weight: 600; }
 .links a { padding: 0.5rem 0.875rem; border-radius: 99px; text-decoration: none; transition: background-color 200ms; }
 .links a:hover { background: var(--pale-sun); }
@@ -86,6 +90,7 @@ main > section, footer { padding-inline: var(--side); }
 .bug.caught { cursor: default; pointer-events: none; }
 .opening { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem 4rem; align-items: start; margin-top: 1.75rem; }
 h1 { font: 400 clamp(2.25rem, 4.1vw, 3.75rem)/1.08 var(--book); letter-spacing: -0.025em; text-wrap: balance; }
+.opening > * { min-width: 0; }
 .opening p { max-width: 34em; }
 .opening .actions { margin-top: 1.25rem; }
 .hunt { grid-column: 1 / -1; display: flex; align-items: center; gap: 1rem; margin-top: 0.5rem; }
@@ -304,7 +309,18 @@ footer { padding-top: clamp(4rem, 9vw, 8rem); background: linear-gradient(#fff, 
 .last { font-size: clamp(3rem, 9vw, 6rem); max-width: 11em; }
 .field { display: flex; justify-content: flex-end; margin-top: -4rem; }
 .field img { width: min(46%, 20rem); margin-right: 6%; }
-.myth { margin-inline: calc(var(--side) * -1); padding: 1.5rem var(--side) 2rem; font-family: var(--book); background: var(--leaf); border-top: 4px solid var(--ink); }
+.ground { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 2.5rem 4rem; margin-inline: calc(var(--side) * -1); padding: 3rem var(--side) 2rem; background: var(--leaf); border-top: 4px solid var(--ink); }
+.ground a { text-decoration-color: var(--ink); }
+.made { display: grid; justify-items: start; gap: 0.75rem; }
+.by { font: 400 2rem/1.1 var(--display); }
+.by a { text-decoration-thickness: 3px; }
+.star { gap: 0.625rem; margin-top: 0.5rem; }
+.star svg { width: 1.375rem; fill: var(--sun); transition: rotate 500ms var(--spring); }
+.star:hover svg { rotate: 72deg; }
+.ground nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; font-weight: 600; }
+.ground li a { display: inline-block; padding: 0.375rem 0; text-decoration-color: transparent; }
+.ground li a:hover { text-decoration-color: currentColor; }
+.myth { grid-column: 1 / -1; padding-top: 1.5rem; font-family: var(--book); border-top: 2px solid var(--ink); }
 
 /* Missing page */
 .lost { min-height: 100svh; display: grid; grid-template-rows: auto 1fr; background: linear-gradient(#fff 40%, var(--pale-sky)); }
@@ -324,11 +340,13 @@ footer { padding-top: clamp(4rem, 9vw, 8rem); background: linear-gradient(#fff, 
 }
 @media (max-width: 44rem) {
   body { font-size: 1.0625rem; }
-  .links a:not(:last-child) { display: none; }
+  .links { display: none; }
+  .sign-in { display: none; }
   .scene { margin-top: -0.5rem; min-width: 0; width: min(100%, calc((100svh - 15rem) * 0.888)); }
   .live.wide { display: none; }
   .live.tall { display: block; }
   .opening { grid-template-columns: minmax(0, 1fr); gap: 0.75rem; margin-top: 1rem; }
+
   .hunt { justify-content: space-between; align-items: start; }
   .hunt p { min-height: 4.65em; }
   .reel { display: block; }
@@ -369,9 +387,10 @@ footer { padding-top: clamp(4rem, 9vw, 8rem); background: linear-gradient(#fff, 
   .escape span:last-child svg { width: 100%; }
   .limits ul { columns: 1; }
   .field { margin-top: 1rem; }
+  .ground { grid-template-columns: minmax(0, 1fr); }
+  .ground nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 23rem) {
-  .links { display: none; }
   .hunt { flex-wrap: wrap; }
   .dish { padding-inline: 0; }
   .mini { width: 15.5rem; }

@@ -99,6 +99,20 @@ The machine takes the place of the runner container. It holds only the owner's r
 
 Page text is untrusted in the log and the summary too. It is escaped, kept on one line and printed while GitHub's log commands are off.
 
+## Public workspace
+
+The public website is a landing page and, at /app, a workspace for people who sign in. Requests to /api pass from Cloudflare Pages through a service binding to services/checker, a Cloudflare Worker that cannot be reached in any other way. It opens up to three pages at desktop and phone size in Cloudflare's browser and streams each result as a line of JSON. Nothing runs on the owner's machines, and the free plan refuses work past its ten minutes of browser time a day instead of charging. This workspace and the dashboard in apps/web are separate products for now. The dashboard tests more deeply but needs a server.
+
+**Accounts** — People sign in with GitHub, which is asked for no permissions. The access token is used once to read the account number and name, then dropped. A session is a random value in a cookie that scripts and other sites cannot use, kept only as a hash, for 30 days. Writes must come from the website's own origin. Every query for a website or a run also checks its account.
+
+**What is kept** — The account number and name, up to ten websites, and the last ten results of each with two pictures of the home page. Removing a website or the account deletes them at once. Only the day's test count stays, until the next day's first test.
+
+**What it may visit** — The visitor must confirm ownership or permission. That is a statement, not proof, so the checker stays as harmless as an ordinary visit: it never clicks, types or submits, never follows links that look like signing out or deleting, and obeys robots.txt. Unlike runs of a verified website, requests that a page makes by itself are not refused. Number addresses, other ports, private names and names that resolve to a private address are refused. So is an address that leads to another site. The name is looked up before the browser opens it, so a name that changes in between is stopped only by Cloudflare's own network.
+
+**Results** — The checks inside a page are copied from the worker by make_probes.py, apart from the one for missing names, which is simpler and counts only clear cases. A failure is reported only when a second visit in a fresh browser window sees it too. A page that turns robots away, never settles or stays almost empty is called uncertain.
+
+**Limits** — One test at a time for everyone, five a day for an account and 55 seconds for a test.
+
 ## Isolation and privacy
 
 **Current enforcement** — Requests outside the target origin, or writes a case did not approve, are refused before they are sent. Chromium can resolve only its target or the gate. Discovery may press only closed menus and disclosures. Redirects within the demo container to another loopback port are detected and block the case, but are not prevented.

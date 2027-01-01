@@ -123,6 +123,19 @@ The summary lists every request that was refused. Look at it after the first run
 
 Files on hosts that redirect to a changing address, as GitHub's own uploads do, cannot be allowed. WebSockets to another server are not reached. Signing in is not supported beyond filling in a form with test data.
 
+## Public workspace
+
+services/checker is the Cloudflare Worker behind /api on the public website. It has no packages to install. After changing a check that runs inside a page, run uv run python services/checker/make_probes.py. The tests are tests/test_checker.py. They run the worker and the website with Wrangler, a local Chromium and stand-ins for GitHub and the internet. They need Node and, the first time, internet access to fetch Wrangler.
+
+To publish it the first time:
+
+1. Register a GitHub OAuth app with the callback address https://argus-web.pages.dev/api/signed-in, and put its client ID in services/checker/wrangler.toml.
+2. Run npx wrangler login, then npx wrangler deploy in services/checker.
+3. Run npx wrangler secret put GITHUB_CLIENT_SECRET there and paste the secret when asked.
+4. Push. The wrangler.toml at the top of the repository connects the website to the worker, so the website does not build until the worker exists.
+
+Later changes to services/checker need npx wrangler deploy again. A push publishes only the website.
+
 ## Public website
 
 Preview it with python -m http.server 4173 --bind 127.0.0.1 --directory apps/site. The peacock's 110 feathers, the finding and the sample reports come from one pair of runs of argus-test on the demo store, broken and repaired. When the checks change, run both again and update them together, including the counts in the text and in script.js. The pictures in frames are the same store in a browser. The little pages under What it checks carry one real fault each, and script.js judges them in the visitor's browser with simplified versions of the checks in page_checks.py and accessibility.py. Keep their wording the same as the runner's.

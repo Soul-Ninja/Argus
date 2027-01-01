@@ -1,0 +1,8 @@
+# Settings of the public website on Cloudflare Pages. Publish services/checker first, or the website will not build.
+name = "argus-web"
+pages_build_output_dir = "apps/site"
+compatibility_date = "2026-12-01"
+
+[[services]]
+binding = "CHECKER"
+service = "argus-eyes"

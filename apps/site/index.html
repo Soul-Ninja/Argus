@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Argus: a hundred eyes on your website</title>
-<meta name="description" content="Argus opens your website in a real browser on GitHub, checks every page it finds and shows you what broke.">
+<meta name="description" content="Argus opens your website in a real browser, on a desktop and a phone screen, and shows you what broke.">
 <meta property="og:title" content="Argus: a hundred eyes on your website">
 <meta property="og:description" content="A GitHub Action that tests your website in a real browser and shows you what broke.">
 <meta property="og:image" content="https://argus-web.pages.dev/og.png">
@@ -28,9 +28,9 @@
 <nav aria-label="Main">
 <a class="name" href="/"><span class="o" aria-hidden="true"></span>Argus</a>
 <div class="links">
-<a href="#run">A real run</a><a href="#checks">What it checks</a><a href="#proof">The result</a><a href="https://github.com/Soul-Ninja/Argus">GitHub</a>
+<a href="#run">A real run</a><a href="#checks">What it checks</a><a href="#setup">Set it up</a><a href="https://github.com/Soul-Ninja/Argus">GitHub</a>
 </div>
-<a class="button small" href="#setup">Set it up</a>
+<div class="enter"><a class="sign-in" href="/app">Sign in</a><a class="button small" href="/app">Get started free</a></div>
 </nav>
 </header>
 
@@ -47,8 +47,8 @@
 <div class="opening">
 <h1 id="title">A hundred eyes on your website</h1>
 <div>
-<p>Each time you push to GitHub, Argus opens your site in a real browser, looks at every page it finds and shows you what broke.</p>
-<div class="actions"><a class="button" href="#setup"><span class="o" aria-hidden="true"></span>Add it to your project</a><a class="button plain" href="#run">Watch it work</a></div>
+<p>Argus opens your website in a real browser, looks at it on a desktop and a phone, and shows you what broke. It's free, and its code is on GitHub.</p>
+<div class="actions"><a class="button" href="/app"><span class="o" aria-hidden="true"></span>Get started free</a><a class="button plain" href="#run">Watch it work</a></div>
 </div>
 <div class="hunt">
 <p id="hunt" role="status">Eleven bugs got in. Each one is something Argus looks for.</p>
@@ -256,7 +256,7 @@
 
 <section class="setup" id="setup" aria-labelledby="setup-title">
 <h2 id="setup-title">Tw<span class="o">o</span> files, and it's watching</h2>
-<p class="lead">Fill in the blanks and copy. GitHub doesn't charge public projects for running this, and private ones get some free time each month.</p>
+<p class="lead">Your workspace looks at up to three pages of a website that is online. This version runs on every push to GitHub, looks at every page it finds and also does the steps you list. Fill in the blanks and copy. GitHub doesn't charge public projects for running this, and private ones get some free time each month.</p>
 <div class="maker" id="workflow">
 <div class="ask">
 <h3>How your site starts</h3>
@@ -328,10 +328,22 @@ jobs:
 <footer>
 <div class="end">
 <p class="last">It never cl<span class="o">o</span>ses them all at once</p>
-<div class="actions"><a class="button" href="#setup"><span class="o" aria-hidden="true"></span>Add it to your project</a><a class="button plain" href="https://github.com/Soul-Ninja/Argus">See the code</a></div>
+<div class="actions"><a class="button" href="/app"><span class="o" aria-hidden="true"></span>Get started free</a><a class="button plain" href="#setup">Add it to your project</a></div>
 </div>
 <div class="field"><img src="art/cow.svg" width="372" height="280" alt="" loading="lazy"></div>
+<div class="ground">
+<div class="made">
+<p class="by">Made by <a href="https://github.com/Soul-Ninja">SoulNinja</a></p>
+<p>If Argus caught something for you, a star helps other people find it.</p>
+<a class="button star" href="https://github.com/Soul-Ninja/Argus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.100 6.600.9-4.800 4.600 1.200 6.700L12 17.600l-5.9 3.200 1.200-6.700L2.500 9.500l6.600-.9Z"/></svg>Star Argus on GitHub</a>
+</div>
+<nav aria-label="Footer">
+<ul><li><a href="/app">Your workspace</a></li><li><a href="#run">A real run</a></li><li><a href="#checks">What it checks</a></li><li><a href="#setup">Set it up</a></li></ul>
+<ul><li><a href="reports/broken.html">Report with a bug</a></li><li><a href="reports/fixed.html">Report without one</a></li></ul>
+<ul><li><a href="https://github.com/Soul-Ninja/Argus">Source code</a></li><li><a href="https://github.com/Soul-Ninja/Argus/blob/main/docs/DEVELOPMENT.md#github-action">Every setting</a></li><li><a href="https://github.com/Soul-Ninja/Argus/issues">Report a problem</a></li></ul>
+</nav>
 <p class="myth">In the Greek myth, Argus was a giant with a hundred eyes, set to guard a white cow. When he died, Hera placed his eyes in the peacock's tail.</p>
+</div>
 </footer>
 </body>
 </html>
