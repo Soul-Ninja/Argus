@@ -55,45 +55,68 @@ await assert.rejects(ask(undefined, "", "", { required: [] }), NoMind);
 await assert.rejects(ask({ run: async () => { throw new Error("3036: you have used up your daily free allocation of 10,000 neurons"); } }, "", "", { required: [] }), /up to a day/);
 for (const bad of ["x", "{}", JSON.stringify({ tests: ["t1"] }), JSON.stringify({ changes: true, tests: ["t9"] })]) assert.throws(() => readChoice(bad, { start: "/", tests: [{ id: "t1" }] }), Refused);
 
-// The day's share of AI, counted with the same statements in a real database.
+// The share of AI in the last 24 hours, counted with the same statements in a real database.
 const { DatabaseSync } = await import("node:sqlite");
-const { ration } = await import("../services/checker/agent.js");
+const { countThoughts, ration } = await import("../services/checker/agent.js");
 const db = new DatabaseSync(":memory:");
-db.exec("create table thought (day text primary key, neurons real not null)");
-const sql = (query, ...values) => db.prepare(query).all(...values), spent = () => sql("select day, neurons from thought");
-let day = "2027-01-02", calls = 0, reply = { response: "{}", usage: { prompt_tokens: 100_000, completion_tokens: 10_000 } };
+const sql = (query, ...values) => db.prepare(query).all(...values), rows = () => sql("select hour, neurons from thoughts order by hour"), spent = () => rows().at(-1).neurons;
+const HOUR = 36e5;
+let time = 1000 * HOUR, calls = 0, reply = { response: "{}", usage: { prompt_tokens: 100_000, completion_tokens: 10_000 } };
+// A count by day from the version before is not lost, and is moved once.
+sql("create table thought (day text primary key, neurons real not null)");
+sql("insert into thought values ('2027-01-02', 900)");
+for (let i = 0; i < 2; i++) countThoughts(sql, () => time);
+assert.deepEqual({ ...rows()[0] }, { hour: 1000, neurons: 900 });
+assert.equal(rows().length, 1);
+sql("delete from thoughts");
 const gemma = "@cf/google/gemma-4-26b-a4b-it", input = { messages: [{ role: "user", content: "x".repeat(400) }] };
-const model = { run: async () => { calls++; return reply; } }, rationed = ration(model, sql, () => day);
+const model = { run: async () => { calls++; return reply; } }, rationed = ration(model, sql, () => time);
+assert.equal(rationed.left(), 1);
 await rationed.run(gemma, input);
-assert.equal(Math.round(spent()[0].neurons), 1182); // 909.1 for reading and 272.73 for writing
+assert.equal(Math.round(spent()), 1182); // 909.1 for reading and 272.73 for writing
 reply = { response: "y".repeat(4000) }; // Without a count it is estimated, and never free
 await rationed.run(gemma, input);
-assert.ok(spent()[0].neurons > 1182 + 27);
+assert.ok(spent() > 1182 + 27);
 // An answer that makes no sense counts too
 reply = { response: "not json", usage: { prompt_tokens: 1000, completion_tokens: 0 } };
-const before = spent()[0].neurons;
+const before = spent();
 await assert.rejects(ask(rationed, "", "", { required: [] }), NoMind);
-assert.ok(spent()[0].neurons > before);
-sql("update thought set neurons = 4999");
+assert.ok(spent() > before);
+sql("update thoughts set neurons = 2999");
 await rationed.run(gemma, input);
-assert.ok(spent()[0].neurons > 5000);
+assert.ok(spent() > 3000);
 calls = 0;
-await assert.rejects(ask(rationed, "", "", { required: [] }), /free AI is used up/);
-assert.equal(calls, 0); // At the limit no model is asked, not even the next one
-day = "2027-01-03";
+// At the limit no model is asked, not even the next one, and a new calendar day changes nothing
+for (const later of [0, 1, 12, 23, 24]) {
+  time = (1000 + later) * HOUR + HOUR - 1;
+  await assert.rejects(ask(rationed, "", "", { required: [] }), /share of the free AI is used up/, String(later));
+  assert.equal(rationed.left(), 0);
+}
+assert.equal(calls, 0);
+time = 1025 * HOUR;
+assert.equal(rationed.left(), 1);
 await rationed.run(gemma, input);
-assert.ok(calls === 1 && spent().length === 1 && spent()[0].day === day && spent()[0].neurons < 50);
+assert.ok(calls === 1 && rows().length === 1 && rows()[0].hour === 1025); // The old hour is thrown away
+// No window of 24 hours ever holds more than the share and the one call that crosses it
+reply = { response: "{}", usage: { prompt_tokens: 40_000, completion_tokens: 0 } };
+const made = [];
+for (time = 2000 * HOUR; time < 2100 * HOUR; time += HOUR / 4) await rationed.run(gemma, input).then(() => made.push(time), () => {});
+for (const start of made) assert.ok(made.filter((at) => at >= start && at < start + 24 * HOUR).length * 40_000 * 9_091 / 1e6 < 3000 + 364);
+assert.ok(made.length > 20);
 // An answer that comes after Argus stopped waiting still counts
-const slowly = ration({ run: () => new Promise((done) => setTimeout(() => done({ response: "{}", usage: { prompt_tokens: 1e5, completion_tokens: 0 } }), 60)) }, sql, () => day);
+sql("delete from thoughts");
+const slowly = ration({ run: () => new Promise((done) => setTimeout(() => done({ response: "{}", usage: { prompt_tokens: 1e5, completion_tokens: 0 } }), 60)) }, sql, () => time);
 await assert.rejects(ask(slowly, "", "", { required: [] }, { ms: 10, models: [gemma] }), NoMind);
 await new Promise((done) => setTimeout(done, 100));
-assert.ok(spent()[0].neurons > 900);
-assert.equal(ration(undefined, sql, () => day), undefined);
+assert.ok(spent() > 900);
+assert.equal(ration(undefined, sql), undefined);
 
 // What is left, also when Cloudflare refuses before the count says so
-sql("update thought set neurons = 1250");
+sql("update thoughts set neurons = 750");
 assert.equal(rationed.left(), 0.75);
-const shut = ration({ run: async () => { throw new Error("4006: you have used up your daily free allocation of 10,000 neurons"); } }, sql, () => day);
+const shut = ration({ run: async () => { throw new Error("4006: you have used up your daily free allocation of 10,000 neurons"); } }, sql, () => time);
 assert.equal(shut.left(), 0.75);
 await assert.rejects(ask(shut, "", "", { required: [] }), /up to a day/);
 assert.equal(shut.left(), 0);
+time += HOUR;
+assert.equal(shut.left(), 0.75);

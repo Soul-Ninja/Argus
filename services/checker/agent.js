@@ -14,34 +14,45 @@ export const MAX_STEPS = 14;
 /** There is no model to ask, or today's free amount is used up. */
 export class NoMind extends Error {}
 
-const USED_UP = "Today's free AI is used up. It comes back at midnight UTC.";
+const USED_UP = "Argus's share of the free AI is used up. It comes back bit by bit, 24 hours after it was used.";
 
-// Cloudflare measures AI work in neurons. Its free 10,000 a day are for the whole account, and Argus leaves half for other projects.
-const NEURONS_A_DAY = 5_000;
+// Cloudflare measures AI work in neurons. Its free 10,000 a day are for the whole account, and Argus leaves most of them for
+// other projects. Cloudflare has refused long after midnight, so any 24 hours count, not the calendar day.
+const SHARE = 3_000;
 const PRICES = { // Neurons for a million tokens in and out
   "@cf/google/gemma-4-26b-a4b-it": [9_091, 27_273], "@cf/zai-org/glm-4.7-flash": [5_500, 36_400], "@cf/openai/gpt-oss-120b": [31_818, 68_182],
 };
 
 const REFUSED = /3036|4006|daily free|neurons/i; // How Cloudflare says that the whole account has used its free AI
 
-/** The same models, until the day's share is used. `sql` keeps the count, so it holds for everyone. */
-export function ration(ai, sql, today) {
-  const spent = () => sql("select neurons from thought where day = ?", today())[0]?.neurons ?? 0;
+/** One row for each hour. An earlier version had one for each day, which counts as used just now. */
+export function countThoughts(sql, now = Date.now) {
+  sql("create table if not exists thoughts (hour integer primary key, neurons real not null)");
+  if (!sql("select 1 from sqlite_master where name = 'thought'").length) return;
+  sql("insert or ignore into thoughts select ?, sum(neurons) from thought having sum(neurons) > 0", Math.floor(now() / 36e5));
+  sql("drop table thought");
+}
+
+/** The same models, until the share of the last 24 hours is used. `sql` keeps the count, so it holds for everyone. */
+export function ration(ai, sql, now = Date.now) {
+  const hour = () => Math.floor(now() / 36e5);
+  // The oldest hour counts until all of it is a day ago.
+  const spent = () => sql("select sum(neurons) neurons from thoughts where hour >= ?", hour() - 24)[0].neurons ?? 0;
   let refused = 0;
   return ai && {
     /** The part of the share that is left, from 1 to 0. Cloudflare can refuse earlier than its own count suggests. */
-    left: () => (Date.now() - refused < 36e5 ? 0 : Math.max(0, 1 - spent() / NEURONS_A_DAY)),
+    left: () => (now() - refused < 36e5 ? 0 : Math.max(0, 1 - spent() / SHARE)),
     async run(model, input) {
       // Calls that are already running still finish, so the total can end slightly above the limit.
-      if (spent() >= NEURONS_A_DAY) throw new NoMind(USED_UP);
-      const answer = await ai.run(model, input).catch((error) => { if (REFUSED.test(String(error?.message))) refused = Date.now(); throw error; });
+      if (spent() >= SHARE) throw new NoMind(USED_UP);
+      const answer = await ai.run(model, input).catch((error) => { if (REFUSED.test(String(error?.message))) refused = now(); throw error; });
       refused = 0;
       const { prompt_tokens: read, completion_tokens: written } = answer?.usage ?? {};
       const [into, out] = PRICES[model] ?? PRICES[REVIEWER], guess = (value) => JSON.stringify(value ?? "").length / 4;
       // Counted here, so an answer that comes too late or makes no sense still counts.
       const neurons = ((read ?? guess(input.messages)) * into + (written ?? guess(answer)) * out) / 1e6;
-      sql("delete from thought where day <> ?", today());
-      sql("insert into thought values (?, ?) on conflict (day) do update set neurons = neurons + excluded.neurons", today(), neurons);
+      sql("delete from thoughts where hour < ?", hour() - 24);
+      sql("insert into thoughts values (?, ?) on conflict (hour) do update set neurons = neurons + excluded.neurons", hour(), neurons);
       return answer;
     },
   };

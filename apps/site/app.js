@@ -55,14 +55,14 @@ function credit({ credit: { left, you, ai, browser }, left: tests, of }) {
       row.append(label, make("dd", `${part}%`), bar(part));
       return row;
     }));
-  $("#refill").textContent = `It fills up again ${when(new Date().setUTCHours(24, 0, 0, 0))}, though the AI sometimes takes longer.`;
+  $("#refill").textContent = `The AI comes back bit by bit, 24 hours after it was used. Tests and browser time fill up again ${when(new Date().setUTCHours(24, 0, 0, 0))}.`;
 }
 function welcome(me) {
   const { login, sites, credit: today } = me;
   credit(me);
   $("#login").textContent = $("#settings-name").textContent = login;
   $(".face").textContent = login[0];
-  $("#left").textContent = `${today.left}% of today's credit left`;
+  $("#left").textContent = `${today.left}% of the credit left`;
   $("#recent").hidden = !sites.length;
   $("#recent ul").replaceChildren(...sites.slice(0, 6).map((each) => {
     const item = make("li"), link = make("a", nameOf(each.address));

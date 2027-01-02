@@ -5,7 +5,7 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import probes from "./probes.json";
-import { NoMind, ration, readChoice, understand } from "./agent.js";
+import { NoMind, countThoughts, ration, readChoice, understand } from "./agent.js";
 import { STATE, useFeatures } from "./features.js";
 import { LOAD_MS, PASS, VERCEL_KEY, VIEWS, click, openBrowser, openTab, pathOf, pause, settle } from "./tab.js";
 import { Blocked, RISKY, Refused, choose, isPublic, readAddress, refuse, robots, sameSite } from "./rules.js";
@@ -101,9 +101,9 @@ export class Eyes extends DurableObject {
       create table if not exists tried (run text primary key, passed integer, failed integer, unsure integer, events text not null);
       create table if not exists keys (site text primary key, key text not null);
       create table if not exists passes (site text primary key, pass text not null, by text not null);
-      create table if not exists thought (day text primary key, neurons real not null);
       create table if not exists used (day text not null, account integer not null, tests integer not null, primary key (day, account));`);
-    this.ai = ration(env.AI, this.sql, today);
+    countThoughts(this.sql);
+    this.ai = ration(env.AI, this.sql);
   }
 
   async fetch(request) {
@@ -194,7 +194,7 @@ export class Eyes extends DurableObject {
     return this.sql("select tests from used where day = ? and account = ?", today(), id)[0]?.tests ?? 0;
   }
 
-  /** How much of today is left, in per cent. The browser and the AI are shared by everyone, so the smallest of the three counts. */
+  /** How much is left, in per cent. The browser and the AI are shared by everyone, so the smallest of the three counts. */
   async credit({ id }) {
     if (!this.clock || Date.now() - this.clock.at > 30_000) {
       const limits = await this.env.BROWSER.fetch("https://browser/v1/limits").then((answer) => answer.json()).catch(() => null);

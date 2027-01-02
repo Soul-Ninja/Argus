@@ -548,7 +548,7 @@ def test_a_visitor_signs_up_tests_a_site_and_finds_it_again(checker):
         Sites.full = False
         # Deleting lives in the menu of the website, and the account in the settings.
         page.get_by_role("link", name="Home", exact=True).click()
-        expect(page.get_by_text("75% of today's credit left", exact=True)).to_be_visible()
+        expect(page.get_by_text("75% of the credit left", exact=True)).to_be_visible()
         page.goto(f"{checker.url}/app#settings")
         expect(page.locator("#parts")).to_contain_text("8 of 10 left")
         page.goto(f"{checker.url}/app#home")

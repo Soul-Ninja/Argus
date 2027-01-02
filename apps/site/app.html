@@ -48,7 +48,7 @@
 <a href="/#setup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>GitHub setup</a>
 </nav>
 <div class="recent" id="recent" hidden><h2>Websites</h2><ul></ul></div>
-<a class="credit" href="#settings"><span>Credit left today</span><b data-credit></b><span class="bar-of" aria-hidden="true"><i data-credit-bar></i></span></a>
+<a class="credit" href="#settings"><span>Credit left</span><b data-credit></b><span class="bar-of" aria-hidden="true"><i data-credit-bar></i></span></a>
 <button type="button" class="who" data-menu="me-menu" aria-haspopup="menu"><span class="face" aria-hidden="true"></span><b id="login"></b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></svg></button>
 </div>
 
@@ -65,7 +65,7 @@
 <div class="paste"><input type="text" id="address" name="url" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" maxlength="500" placeholder="your-website.com" aria-describedby="test-note trouble"><button class="button" type="submit"><span class="o" aria-hidden="true"></span>Test it</button></div>
 <label class="tick"><input type="checkbox" name="permission">This is my website, or I have permission to test it</label>
 <p class="trouble" id="trouble" role="alert"></p>
-<p class="small-print"><b data-credit></b> of today's credit left. A full test uses about 20%.</p>
+<p class="small-print"><b data-credit></b> of the credit left. A full test uses about a third.</p>
 <p class="small-print" id="test-note">First Argus only looks around: up to ten pages, each on a desktop and a phone screen. Then it tells you what it found and asks what to test.</p>
 </form>
 </div>
@@ -73,7 +73,7 @@
 <div class="view" id="settings" hidden>
 <header class="top"><h1>Settings</h1></header>
 <section class="setting"><h2>Account</h2><div><p>Signed in with GitHub as <b id="settings-name"></b>.</p><button type="button" class="button small plain" data-leave>Sign out</button></div></section>
-<section class="setting"><h2>Credit</h2><div><p class="big-credit"><b data-credit></b> left today</p><dl class="parts" id="parts"></dl><p class="soft">Argus runs on free services with a daily amount that everyone shares. Your credit is the lowest of these three. A full test uses about 20%: half for looking around, half for using the features. <span id="refill"></span></p></div></section>
+<section class="setting"><h2>Credit</h2><div><p class="big-credit"><b data-credit></b> left</p><dl class="parts" id="parts"></dl><p class="soft">Argus runs on free services with a limited amount that everyone shares. Your credit is the lowest of these three. A full test uses about a third of the AI, mostly for using the features. <span id="refill"></span></p></div></section>
 <section class="setting"><h2>What Argus keeps</h2><div><p>Your GitHub name, your websites, and the last ten results of each with their pictures. If you give it a secret from Vercel, that is kept with the website until you remove either one. A test account that you type in is used for that one run and never kept.</p></div></section>
 <section class="setting"><h2>Delete account</h2><div><p>Removes your account, websites and results for good.</p><button type="button" class="button small danger" id="forget">Delete account</button></div></section>
 </div>
