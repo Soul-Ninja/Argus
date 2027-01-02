@@ -140,6 +140,8 @@ Later changes to services/checker need npx wrangler deploy again. A push publish
 
 Preview it with python -m http.server 4173 --bind 127.0.0.1 --directory apps/site. The peacock's 110 feathers, the finding and the sample reports come from one pair of runs of argus-test on the demo store, broken and repaired. When the checks change, run both again and update them together, including the counts in the text and in script.js. The pictures in frames are the same store in a browser. The little pages under What it checks carry one real fault each, and script.js judges them in the visitor's browser with simplified versions of the checks in page_checks.py and accessibility.py. Keep their wording the same as the runner's.
 
+The pictures in docs/images are for README.md. map.gif records a real test of the demo store with the overflow fault, verdicts.png shows the tops of the two sample reports, and the bugs are cut from apps/site/art/bugs.svg. Make them again when what they show changes.
+
 DESIGN.md describes the look shared by the website, the dashboard and the HTML report. The bugs, the cow and the fonts are copied into apps/web, and the headline font into services/worker/argus_worker/fonts, because each part ships alone. The fonts are under the SIL Open Font License, kept beside them.
 
 On Cloudflare Pages, connect the repository, choose no framework, leave the build command empty and set the output directory to apps/site. The _headers file there sets the security headers, and 404.html answers addresses that do not exist. The site is at https://argus-web.pages.dev and updates after every push to main.
