@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://argus-web.pages.dev"><img src="apps/site/og.png" width="840" alt="The word Argus in big hand-inked letters with legs and a hundred open eyes, among small colourful bugs. A white cow naps on the left and a peacock stands on the right. Below it says: A hundred eyes on your website."></a>
+  <a href="https://argus-web.pages.dev"><picture><source media="(prefers-reduced-motion: reduce)" srcset="apps/site/og.png"><img src="docs/images/argus.svg" width="840" alt="The word Argus in big hand-inked letters with legs and a hundred eyes, which wake up, blink and follow small colourful bugs. A white cow naps on the left and a peacock stands on the right. Below it says: A hundred eyes on your website."></picture></a>
 </p>
 
 <p align="center">
