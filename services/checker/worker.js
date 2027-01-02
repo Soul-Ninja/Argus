@@ -7,7 +7,7 @@ import { DurableObject } from "cloudflare:workers";
 import probes from "./probes.json";
 import { NoMind, ration, readChoice, understand } from "./agent.js";
 import { STATE, useFeatures } from "./features.js";
-import { LOAD_MS, PASS, VIEWS, click, openBrowser, openTab, pathOf, pause, settle } from "./tab.js";
+import { LOAD_MS, PASS, VERCEL_KEY, VIEWS, click, openBrowser, openTab, pathOf, pause, settle } from "./tab.js";
 import { Blocked, RISKY, Refused, choose, isPublic, readAddress, refuse, robots, sameSite } from "./rules.js";
 
 const PAGES = 10;
@@ -98,6 +98,7 @@ export class Eyes extends DurableObject {
       create table if not exists sites (id text primary key, account integer not null, address text not null, unique (account, address));
       create table if not exists runs (id text primary key, site text not null, at integer not null, passed integer, failed integer, unsure integer, events text not null);
       create table if not exists tried (run text primary key, passed integer, failed integer, unsure integer, events text not null);
+      create table if not exists keys (site text primary key, key text not null);
       create table if not exists passes (site text primary key, pass text not null, by text not null);
       create table if not exists thought (day text primary key, neurons real not null);
       create table if not exists used (day text not null, account integer not null, tests integer not null, primary key (day, account));`);
@@ -120,7 +121,9 @@ export class Eyes extends DurableObject {
       if (route === "POST sites") return await this.addSite(account, request);
       const [site] = id ? this.sql("select id, address from sites where id = ? and account = ?", id, account.id) : [];
       if (what === "sites" && !site) return say(404, "That website isn't in your workspace.");
-      if (route === "GET sites/:id") return Response.json({ ...site, pass: this.sql("select pass, by from passes where site = ?", site.id)[0], runs: this.sql(`select id, at, ${COUNTS} from runs left join tried on run = id where site = ? order by at desc`, site.id) }, { headers: PRIVATE });
+      if (route === "GET sites/:id") return Response.json({ ...site, pass: this.door(site.id), runs: this.sql(`select id, at, ${COUNTS} from runs left join tried on run = id where site = ? order by at desc`, site.id) }, { headers: PRIVATE });
+      if (route === "PUT sites/:id/key") return this.keepKey(site, (await request.text()).slice(0, 2000));
+      if (route === "DELETE sites/:id/key") return this.dropKey(site);
       if (route === "DELETE sites/:id") return this.removeSite(site);
       if (route === "POST sites/:id/runs") return this.start(account, site);
       const [run] = what === "runs" ? this.sql("select runs.id, site, address, runs.events, tried.events tried from runs join sites on sites.id = runs.site left join tried on run = runs.id where runs.id = ? and sites.account = ?", id, account.id) : [];
@@ -214,7 +217,34 @@ export class Eyes extends DurableObject {
     this.sql("delete from tried where run in (select id from runs where site = ?)", id);
     this.sql("delete from runs where site = ?", id);
     this.sql("delete from passes where site = ?", id);
+    this.sql("delete from keys where site = ?", id);
     this.sql("delete from sites where id = ?", id);
+    return new Response(null, { status: 204, headers: PRIVATE });
+  }
+
+  /** What the owner needs to know to let Argus in. The key itself is never sent back. */
+  door(site) {
+    const [found] = this.sql("select pass, by from passes where site = ?", site);
+    return found && { ...found, key: this.sql("select 1 from keys where site = ?", site).length > 0 };
+  }
+
+  /** What Argus shows at the door of a website. */
+  passes(site) {
+    const [rule] = this.sql("select pass from passes where site = ?", site), [vercel] = this.sql("select key from keys where site = ?", site);
+    return rule || vercel ? { ...(rule && { [PASS]: rule.pass }), ...(vercel && { [VERCEL_KEY]: vercel.key }) } : null;
+  }
+
+  /** Keeps the key that Vercel gives to testing tools. */
+  keepKey({ id }, body) {
+    let key;
+    try { key = String(JSON.parse(body).key).trim(); } catch { throw new Refused("Send the key as JSON."); }
+    if (!/^[\w-]{16,200}$/.test(key)) throw new Refused("That doesn't look like a key from Vercel. Copy the whole value and nothing else.");
+    this.sql("insert or replace into keys values (?, ?)", id, key);
+    return new Response(null, { status: 204, headers: PRIVATE });
+  }
+
+  dropKey({ id }) {
+    this.sql("delete from keys where site = ?", id);
     return new Response(null, { status: 204, headers: PRIVATE });
   }
 
@@ -268,13 +298,13 @@ export class Eyes extends DurableObject {
     };
     this.ctx.waitUntil((async () => {
       try {
-        await work(tell, lines, this.sql("select pass from passes where site = ?", site.id)[0]?.pass);
+        await work(tell, lines, this.passes(site.id));
       } catch (error) {
         const known = error instanceof Refused;
         if (!known) console.error(error.stack ?? String(error));
         if (error instanceof Blocked) {
-          this.sql("insert into passes select id, ?, ? from sites where id = ? on conflict (site) do update set by = excluded.by", random(), error.by, site.id);
-          tell({ pass: this.sql("select pass, by from passes where site = ?", site.id)[0] });
+          this.sql("insert into passes select id, ?, ? from sites where id = ? on conflict (site) do update set by = excluded.by where excluded.by <> ''", random(), error.by, site.id);
+          tell({ pass: this.door(site.id) });
         }
         // Nothing was tested, so it does not count towards the day.
         if (error.early) this.sql("update used set tests = tests - 1 where day = ? and account = ?", today(), account);
@@ -301,15 +331,15 @@ async function mustBePublic(url) {
 
 /** Asks for the page once without a browser, so that a closed door costs no browser time. */
 async function mustBeWelcome(url, pass) {
-  const answer = await fetch(url, { redirect: "manual", headers: { "User-Agent": "Argus (+https://argus-web.pages.dev)", ...(pass && { [PASS]: pass }) }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  const answer = await fetch(url, { redirect: "manual", headers: { "User-Agent": "Argus (+https://argus-web.pages.dev)", ...pass }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
   const by = answer?.headers.get("x-vercel-mitigated") ? "Vercel" : answer?.headers.get("cf-mitigated") ? "Cloudflare" : null;
   await answer?.body?.cancel();
-  if (by) throw Object.assign(new Blocked(pass ? `${by} still turned Argus away. Check that the rule is published and that the pass is the same.` : `This website's firewall at ${by} is set to turn robots away.`, by), { early: true });
+  if (by) throw Object.assign(new Blocked(by === "Vercel" && pass?.[VERCEL_KEY] ? "Vercel did not accept the key. Copy it once more, or make a new one." : pass && by !== "Vercel" ? `${by} still turned Argus away. Check that the rule is published and that the pass is the same.` : `This website's firewall at ${by} is set to turn robots away.`, by), { early: true });
 }
 
 async function rulesOf(url, pass) {
   try {
-    const answer = await fetch(new URL("/robots.txt", url), { redirect: "manual", headers: { "User-Agent": "Argus (+https://argus-web.pages.dev)", ...(pass && { [PASS]: pass }) }, signal: AbortSignal.timeout(5000) });
+    const answer = await fetch(new URL("/robots.txt", url), { redirect: "manual", headers: { "User-Agent": "Argus (+https://argus-web.pages.dev)", ...pass }, signal: AbortSignal.timeout(5000) });
     if (answer.ok) return robots(await answer.text());
   } catch { /* A site without the file has no rules */ }
   return () => true;

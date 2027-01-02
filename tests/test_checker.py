@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -38,7 +39,7 @@ PAGES = {
 }
 
 
-BUSY = f"""{STYLE}<h1>Lanterns and lamps</h1>{TEXT}<a href=/>Home</a><script src=http://good.argus-check.com/other.js></script>
+BUSY = f"""{STYLE}<h1>Lanterns and lamps</h1>{TEXT}<a href=/>Home</a> <a href=/leave>Leave</a><script src=http://good.argus-check.com/other.js></script><script src=/hop.js></script>
 <button aria-expanded=false onclick="const end = performance.now() + 900; while (performance.now() < end) {{}}; this.ariaExpanded = true">Shop</button>
 <button aria-expanded=false onclick="fetch('/harm')">Delete everything</button><form method=post action=/harm><button aria-expanded=false>Send</button></form>
 <form action=/find><input type=search name=q aria-label=Search></form>"""
@@ -55,7 +56,7 @@ CLUB = f"""{STYLE}<title>Club</title><main><h1>Club</h1>{TEXT}
 class Sites(BaseHTTPRequestHandler):
     methods: list[str] = []
     passes: list[tuple] = []
-    right_pass = None
+    right_pass = right_key = None
     visits = 0
     full = False  # Whether the day's browser time is used up
 
@@ -66,12 +67,15 @@ class Sites(BaseHTTPRequestHandler):
         Sites.methods.append(f"GET {self.path}")
         if name == "127":  # robots.txt arrives from the worker, which uses the port
             name = {port: host for host, port in PORTS.items()}[self.server.server_port]
-        Sites.passes.append((name, self.path, self.headers["x-argus-pass"]))
-        if name == "guarded" and (not Sites.right_pass or self.headers["x-argus-pass"] != Sites.right_pass):
+        mine, vercel = self.headers["x-argus-pass"], self.headers["x-vercel-protection-bypass"]
+        Sites.passes.append((name, self.path, mine, vercel))
+        if name == "guarded" and not (Sites.right_pass and mine == Sites.right_pass) and not (Sites.right_key and vercel == Sites.right_key):
             # Like a real firewall, it lets a browser in that waits for its script.
             return self.answer(429, "<script>setTimeout(() => location.reload(), 300)</script>", {"x-vercel-mitigated": "challenge"})
         if name == "club" and self.path == "/":
             return self.answer(200, CLUB)
+        if name == "guarded" and self.path in ("/hop.js", "/leave"):
+            return self.answer(302, "", {"Location": "http://good.argus-check.com" + {"/hop.js": "/hopped.js", "/leave": "/left"}[self.path]})
         if name in ("guarded", "busy") and self.path == "/":
             return self.answer(200, BUSY)
         if name == "stuck" and self.path == "/never.js":
@@ -319,8 +323,33 @@ def test_a_firewall_is_respected_until_its_owner_gives_argus_a_pass(checker):
     Sites.passes.clear()
     _, events = checker.test(url, person)
     assert done(events)["passed"] >= 15, events[-1]
-    sent = {(name, value) for name, _, value in Sites.passes if name in ("guarded", "good")}
-    assert sent == {("guarded", given["pass"]), ("good", None)}  # Other hosts never see it
+    sent = {(name, mine, vercel) for name, _, mine, vercel in Sites.passes if name in ("guarded", "good")}
+    assert sent == {("guarded", given["pass"], None), ("good", None, None)}  # Other hosts never see it
+    assert {("good", "/hopped.js"), ("good", "/left")} <= {entry[:2] for entry in Sites.passes}  # Not even when the website sends the browser there
+
+
+def test_a_key_from_vercel_lets_argus_in_and_stays_secret(checker):
+    person, url, key = 908, "http://guarded.argus-check.com", "Zk3vXq81LmPw05TyRb7NcHd2"
+    Sites.right_pass, Sites.right_key = None, key
+    site = checker.add(person, url)
+    for bad in ("", "short", "has spaces in the middle", "x" * 300, "line\nbreak-line-break"):
+        assert checker.call(person, "PUT", f"sites/{site}/key", {"key": bad})[0] == 422, bad
+    assert checker.call(909, "PUT", f"sites/{site}/key", {"key": key})[0] == 404
+    checker.call(person, "PUT", f"sites/{site}/key", {"key": "an-old-key-that-is-wrong"})
+    _, events = checker.test(url, person)
+    assert "did not accept the key" in events[-1]["problem"] and checker.call(person, "GET", "me")[1][0]["left"] == 6
+    assert checker.call(person, "PUT", f"sites/{site}/key", {"key": f" {key} "})[0] == 204
+    Sites.passes.clear()
+    _, events = checker.test(url, person)
+    assert done(events)["passed"] >= 15, events[-1]
+    assert {vercel for name, _, _, vercel in Sites.passes if name == "guarded"} == {key}
+    assert {vercel for name, _, _, vercel in Sites.passes if name == "good"} == {None} and {("good", "/hopped.js"), ("good", "/left")} <= {entry[:2] for entry in Sites.passes}
+    found = checker.call(person, "GET", f"sites/{site}")[1]
+    assert found[0]["pass"]["key"] is True and key not in json.dumps(found) + json.dumps(events)
+    assert checker.call(person, "DELETE", f"sites/{site}/key")[0] == 204
+    assert checker.call(person, "GET", f"sites/{site}")[1][0]["pass"]["key"] is False
+    assert "turn robots away" in checker.test(url, person)[1][-1]["problem"]
+    Sites.right_key = None
 
 
 def test_uses_the_features_that_the_owner_chose(checker):
@@ -348,6 +377,40 @@ def test_uses_the_features_that_the_owner_chose(checker):
     assert sum("verdict" in e for e in saved) == 9 and next(e["tried"] for e in saved if "tried" in e) == {"passed": 3, "failed": 1, "unsure": 5}
     site = checker.add(person, url)
     assert checker.call(person, "GET", f"sites/{site}")[1][0]["runs"][0]["failed"] == 1
+
+
+def test_the_owner_pastes_the_key_into_the_box(checker):
+    site = {"id": "s", "address": "https://shop.example/", "runs": [], "pass": {"pass": "p", "by": "Vercel", "key": False}}
+    sent = []
+
+    def api(route):
+        method, path = route.request.method, route.request.url.split("/api/")[1]
+        if method != "GET":
+            sent.append((method, path, route.request.post_data))
+        if path.endswith("/key"):
+            return route.fulfill(status=204)
+        if path.endswith("/runs"):
+            return route.fulfill(body=json.dumps({"pass": site["pass"] | {"key": True}}) + "\n" + json.dumps({"problem": "Vercel did not accept the key."}) + "\n")
+        route.fulfill(json=site if path.startswith("sites") else {"login": "ada", "left": 6, "sites": []})
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.route("**/api/**", api)
+        page.goto(f"{checker.url}/app#site/s")
+        expect(page.get_by_role("link", name="Open Vercel")).to_have_attribute("href", re.compile("deployment-protection"))
+        expect(page.get_by_text("x-argus-pass")).to_be_hidden()  # The longer way stays folded
+        page.get_by_role("button", name="Save and test").click()
+        expect(page.get_by_text("Paste the key from Vercel first.")).to_be_visible()
+        page.get_by_label("Paste the key here").fill("Zk3vXq81LmPw05TyRb7NcHd2")
+        page.get_by_role("button", name="Save and test").click()
+        expect(page.get_by_text("Vercel did not accept the key.")).to_be_visible()
+        expect(page.get_by_label("Paste the key here")).to_have_value("")
+        page.get_by_role("button", name="More for this website").click()
+        page.get_by_role("menuitem", name="Forget Vercel key").click()
+        expect(page.get_by_text("The key is forgotten.")).to_be_visible()
+        browser.close()
+    assert [entry[:2] for entry in sent] == [("PUT", "sites/s/key"), ("POST", "sites/s/runs"), ("DELETE", "sites/s/key")]
 
 
 def test_waits_for_apps_and_survives_a_reload(checker):

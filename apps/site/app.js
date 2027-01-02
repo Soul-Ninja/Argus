@@ -108,6 +108,7 @@ function menu(box, button, about = null) {
   menuSite = about ?? shown;
   if (box.id === "site-menu") {
     $("[data-open]", box).href = menuSite.address;
+    $("[data-forget-key]", box).hidden = about !== null || !shown.pass?.key;
     $("[data-print]", box).hidden = about !== null || $("#report").hidden;
   }
   box.showPopover();
@@ -182,7 +183,8 @@ async function site(id, current) {
   $("#site-name").textContent = nameOf(found.address);
   $("#site-name").focus({ preventScroll: true });
   past(found.runs, found.runs[0]?.id);
-  showPass(found.pass);
+  // Once a test got in, the box has done its work.
+  showPass(found.pass?.key && found.runs.length ? null : found.pass);
   if (startNow === id) { startNow = ""; $("#inside").hidden = false; return run(current); }
   if (found.runs.length) await replay(found.runs[0].id, current);
 }
@@ -224,7 +226,7 @@ async function listen(path, body, current, mine) {
       for (const line of lines) {
         const event = JSON.parse(line);
         if (event.saved) { saved = true; mine.id = event.saved; }
-        if (event.pass && current()) showPass(event.pass);
+        if (event.pass && current()) { shown.pass = event.pass; showPass(event.pass); }
         if (event.problem) throw new Error(event.problem + (event.until ? ` It comes back ${when(event.until)}.` : ""));
         if (current()) mine.hear(event);
       }
@@ -253,12 +255,34 @@ function showPass(given) {
   if (!given) return;
   $("#pass-value").textContent = given.pass;
   $("#pass-why").textContent = `${given.by || "Something"} in front of this website turns robots away, and Argus is one. It doesn't sneak past. If the website is yours, you can let it in once:`;
+  // Vercel has a shorter way, so there the rule is only the second choice.
+  const short = given.by === "Vercel", rule = $("#by-rule");
+  $("#key-form").hidden = !short;
+  $("#key").placeholder = given.key ? "A key is saved. Paste another to replace it" : "";
+  rule.open = !short;
+  $("summary", rule).hidden = !short;
   const steps = {
     Vercel: ["In Vercel, open the website's project and choose Firewall. Press ⋯, then Configure.", "Press Add New and make a rule called Argus. Under If, pick the request header, with the name and value below.", "Under Then, pick Bypass. Save the rule, press Review Changes and publish them."],
     Cloudflare: ["In Cloudflare, open the website's domain and choose Security, then Security rules.", "Create a custom rule called Argus that matches a header with the name and value below.", "Choose Skip as the action, tick the protections that are on, and deploy it."],
   }[given.by] ?? ["Open the settings of the firewall or bot protection in front of the website.", "Add a rule that lets a request through when it has the header below.", "Save and publish it."];
   $("#pass-steps").replaceChildren(...steps.map((text) => make("li", text)));
 }
+$("#key-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const field = $("#key"), trouble = $("#key-trouble"), button = $("button", event.target), mine = open;
+  trouble.textContent = "";
+  if (!field.value.trim()) { trouble.textContent = "Paste the key from Vercel first."; field.focus(); return; }
+  button.disabled = true;
+  try {
+    await ask("PUT", `sites/${shown.id}/key`, { key: field.value });
+    field.value = "";
+    shown.pass.key = true;
+    button.disabled = false;
+    await run(() => mine === open);
+  } catch (error) { trouble.textContent = error.message; }
+  button.disabled = false;
+});
+$("[data-forget-key]").addEventListener("click", () => ask("DELETE", `sites/${shown.id}/key`).then(() => { shown.pass.key = false; $("#step").textContent = "The key is forgotten. Delete it in Vercel too if nothing else uses it."; }).catch(go));
 all(".copy-it").forEach((button) => button.addEventListener("click", async () => {
   const text = button.previousElementSibling;
   try { await navigator.clipboard.writeText(text.textContent); button.textContent = "Copied"; } catch { getSelection().selectAllChildren(text); button.textContent = "Press Ctrl+C"; }

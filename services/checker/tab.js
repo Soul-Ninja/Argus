@@ -2,7 +2,9 @@
 import { Refused } from "./rules.js";
 
 export const LOAD_MS = 12_000;
-export const PASS = "x-argus-pass"; // The owner's firewall lets requests with the right value through
+// An owner's firewall lets requests through that carry one of these with the right value.
+export const PASS = "x-argus-pass"; // For a rule that the owner makes
+export const VERCEL_KEY = "x-vercel-protection-bypass"; // Vercel's own way for testing tools
 export const VIEWS = {
   desktop: { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false },
   phone: { width: 375, height: 812, deviceScaleFactor: 1, mobile: true },
@@ -86,9 +88,9 @@ export async function openTab(browser, url, view, { context, accepts = false, fr
     await send("Emulation.setDeviceMetricsOverride", VIEWS[view]);
     await send("Emulation.setFocusEmulationEnabled", { enabled: true });
     if (browser.pass) {
-      // Only the website itself may see its pass, never the other hosts that its pages load from.
+      // Only the website itself may see its passes, never the other hosts that its pages load from.
       ears.push(browser.on("Fetch.requestPaused", sessionId, ({ requestId, request }) => {
-        const headers = Object.entries({ ...request.headers, [PASS]: browser.pass }).map(([name, value]) => ({ name, value: String(value) }));
+        const headers = Object.entries({ ...request.headers, ...browser.pass }).map(([name, value]) => ({ name, value: String(value) }));
         send("Fetch.continueRequest", { requestId, headers }).catch(() => {});
       }));
       await send("Fetch.enable", { patterns: [{ urlPattern: `${url.origin}/*` }] });

@@ -72,7 +72,7 @@
 <header class="top"><h1>Settings</h1></header>
 <section class="setting"><h2>Account</h2><div><p>Signed in with GitHub as <b id="settings-name"></b>.</p><button type="button" class="button small plain" data-leave>Sign out</button></div></section>
 <section class="setting"><h2>Usage</h2><div><p id="settings-left"></p><p class="soft">Looking around counts as one test, and using the features as another. Argus runs on free services, which also have a daily limit for everyone together.</p></div></section>
-<section class="setting"><h2>What Argus keeps</h2><div><p>Your GitHub name, your websites, and the last ten results of each with their pictures. A test account that you type in is used for that one run and never kept.</p></div></section>
+<section class="setting"><h2>What Argus keeps</h2><div><p>Your GitHub name, your websites, and the last ten results of each with their pictures. If you give it a Vercel key, that is kept with the website until you remove either one. A test account that you type in is used for that one run and never kept.</p></div></section>
 <section class="setting"><h2>Delete account</h2><div><p>Removes your account, websites and results for good.</p><button type="button" class="button small danger" id="forget">Delete account</button></div></section>
 </div>
 
@@ -83,9 +83,19 @@
 <div class="pass" id="pass" hidden>
 <h2>Let Argus in</h2>
 <p id="pass-why"></p>
+<form id="key-form" hidden novalidate>
+<ol>
+<li><a class="button small" href="https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fdeployment-protection&amp;title=Let+Argus+in" target="_blank" rel="noopener noreferrer">Open Vercel</a> and choose this website's project.</li>
+<li>Find <b>Protection Bypass for Automation</b>, press <b>Add</b> and copy the new key.</li>
+<li><label for="key">Paste the key here</label><div class="paste"><input type="password" id="key" autocomplete="off" spellcheck="false" maxlength="300" aria-describedby="key-note key-trouble"><button type="submit" class="button">Save and test</button></div><p class="trouble" id="key-trouble" role="alert"></p></li>
+</ol>
+<p class="soft" id="key-note">This is Vercel's free way to let testing tools in. The key also opens private previews of the same project, so Argus sends it only to this website and never shows it again. You can delete it in Vercel at any time.</p>
+</form>
+<details id="by-rule"><summary>Make a firewall rule instead</summary>
 <ol id="pass-steps"></ol>
 <dl><div><dt>Header name</dt><dd><code>x-argus-pass</code><button type="button" class="copy-it">Copy</button></dd></div><div><dt>Value</dt><dd><code id="pass-value"></code><button type="button" class="copy-it">Copy</button></dd></div></dl>
 <p class="soft">This pass is only for this website. Argus sends it to nobody else, and removing the website here throws it away. Then press Test again.</p>
+</details>
 </div>
 <div id="result" hidden>
 <div class="progress" id="progress" hidden><span></span></div>
@@ -98,7 +108,7 @@
 </div>
 
 <div class="menu" id="me-menu" popover role="menu"><a role="menuitem" href="#settings"><svg aria-hidden="true"><use href="#i-gear"/></svg>Settings</a><button type="button" role="menuitem" data-leave><svg aria-hidden="true"><use href="#i-leave"/></svg>Sign out</button></div>
-<div class="menu" id="site-menu" popover role="menu"><a role="menuitem" data-open target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#i-out"/></svg>Open website</a><button type="button" role="menuitem" data-print><svg aria-hidden="true"><use href="#i-page"/></svg>Save report as PDF</button><hr><button type="button" role="menuitem" class="bad" data-remove><svg aria-hidden="true"><use href="#i-bin"/></svg>Delete website</button></div>
+<div class="menu" id="site-menu" popover role="menu"><a role="menuitem" data-open target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#i-out"/></svg>Open website</a><button type="button" role="menuitem" data-print><svg aria-hidden="true"><use href="#i-page"/></svg>Save report as PDF</button><button type="button" role="menuitem" data-forget-key><svg aria-hidden="true"><use href="#i-leave"/></svg>Forget Vercel key</button><hr><button type="button" role="menuitem" class="bad" data-remove><svg aria-hidden="true"><use href="#i-bin"/></svg>Delete website</button></div>
 <dialog id="sure" aria-labelledby="sure-title"><h2 id="sure-title"></h2><p id="sure-text"></p><p class="trouble" role="alert"></p><div class="actions"><button type="button" class="button small plain" data-no autofocus>Cancel</button><button type="button" class="button small danger" data-yes></button></div></dialog>
 </body>
 </html>
