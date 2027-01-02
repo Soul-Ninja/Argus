@@ -59,10 +59,13 @@ class Sites(BaseHTTPRequestHandler):
     right_pass = right_key = None
     visits = 0
     full = False  # Whether the day's browser time is used up
+    low = False  # Whether little of it is left
 
     def do_GET(self):
         if self.path == "/full":
             return self.answer(200 if Sites.full else 404, "")
+        if self.path == "/low":
+            return self.answer(200 if Sites.low else 404, "")
         name = self.headers["Host"].split(".")[0]
         Sites.methods.append(f"GET {self.path}")
         if name == "127":  # robots.txt arrives from the worker, which uses the port
@@ -381,6 +384,14 @@ def test_uses_the_features_that_the_owner_chose(checker):
     _, [home] = checker.call(person, "GET", "me")
     assert {(f["title"], f["level"]) for f in home["found"] if f["kind"] == "test"} == {("Reply to it", "failed"), ("Doubt it", "look")}
     assert home["steps"] == {"looked": 1, "used": 1, "again": 0} and home["own"] == [{"site": site, "own": "Dance"}]
+    # With too little browser time nothing starts, nothing is counted and the last result stays.
+    Sites.low = True
+    try:
+        status, [answer] = checker.call(person, "POST", f"runs/{run}/tests", chosen | {"changes": True})
+    finally:
+        Sites.low = False
+    assert status == 422 and "enough free browser time" in answer["problem"]
+    assert checker.call(person, "GET", f"runs/{run}")[1] == saved and checker.call(person, "GET", "me")[1][0]["left"] == home["left"]
 
 
 def test_a_workspace_is_made_ones_own(checker):
@@ -435,6 +446,10 @@ def test_bugs_play_without_getting_in_the_way(checker):
         assert wait(page) == 0
         page.evaluate("document.querySelector('#jar').scrollIntoView({block: 'center', behavior: 'instant'})")
         assert wait(page) == 1
+        page.evaluate("document.body.dataset.testing = ''")
+        assert wait(page) >= 3
+        page.evaluate("delete document.body.dataset.testing")
+        expect(page.locator(".critter")).to_have_count(0, timeout=1500)  # They leave as soon as the test is over
         page.evaluate("document.body.dataset.testing = ''")
         assert wait(page) >= 3
         bug = page.locator(".critter")

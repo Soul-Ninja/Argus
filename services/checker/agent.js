@@ -16,9 +16,9 @@ export class NoMind extends Error {}
 
 const USED_UP = "Argus's share of the free AI is used up. It comes back bit by bit, 24 hours after it was used.";
 
-// Cloudflare measures AI work in neurons. Its free 10,000 a day are for the whole account, and Argus leaves most of them for
+// Cloudflare measures AI work in neurons. Its free 10,000 a day are for the whole account, and Argus leaves half of them for
 // other projects. Cloudflare has refused long after midnight, so any 24 hours count, not the calendar day.
-const SHARE = 3_000;
+const SHARE = 5_000;
 const PRICES = { // Neurons for a million tokens in and out
   "@cf/google/gemma-4-26b-a4b-it": [9_091, 27_273], "@cf/zai-org/glm-4.7-flash": [5_500, 36_400], "@cf/openai/gpt-oss-120b": [31_818, 68_182],
 };
@@ -38,17 +38,19 @@ export function ration(ai, sql, now = Date.now) {
   const hour = () => Math.floor(now() / 36e5);
   // The oldest hour counts until all of it is a day ago.
   const spent = () => sql("select sum(neurons) neurons from thoughts where hour >= ?", hour() - 24)[0].neurons ?? 0;
-  let refused = 0;
+  let refused = 0, held = 0;
   return ai && {
     /** The part of the share that is left, from 1 to 0. Cloudflare can refuse earlier than its own count suggests. */
     left: () => (now() - refused < 36e5 ? 0 : Math.max(0, 1 - spent() / SHARE)),
     async run(model, input) {
-      // Calls that are already running still finish, so the total can end slightly above the limit.
-      if (spent() >= SHARE) throw new NoMind(USED_UP);
-      const answer = await ai.run(model, input).catch((error) => { if (REFUSED.test(String(error?.message))) refused = now(); throw error; });
+      const [into, out] = PRICES[model] ?? PRICES[REVIEWER], guess = (value) => JSON.stringify(value ?? "").length / 4;
+      // The most this call can cost is held until its answer is counted, so calls side by side cannot pass the limit together.
+      const most = (JSON.stringify(input).length / 3 * into + (input.max_tokens ?? 4000) * out) / 1e6;
+      if (spent() + held + most > SHARE) throw new NoMind(USED_UP);
+      held += most;
+      const answer = await ai.run(model, input).catch((error) => { if (REFUSED.test(String(error?.message))) refused = now(); throw error; }).finally(() => { held -= most; });
       refused = 0;
       const { prompt_tokens: read, completion_tokens: written } = answer?.usage ?? {};
-      const [into, out] = PRICES[model] ?? PRICES[REVIEWER], guess = (value) => JSON.stringify(value ?? "").length / 4;
       // Counted here, so an answer that comes too late or makes no sense still counts.
       const neurons = ((read ?? guess(input.messages)) * into + (written ?? guess(answer)) * out) / 1e6;
       sql("delete from thoughts where hour < ?", hour() - 24);

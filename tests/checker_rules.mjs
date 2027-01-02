@@ -69,7 +69,7 @@ for (let i = 0; i < 2; i++) countThoughts(sql, () => time);
 assert.deepEqual({ ...rows()[0] }, { hour: 1000, neurons: 900 });
 assert.equal(rows().length, 1);
 sql("delete from thoughts");
-const gemma = "@cf/google/gemma-4-26b-a4b-it", input = { messages: [{ role: "user", content: "x".repeat(400) }] };
+const gemma = "@cf/google/gemma-4-26b-a4b-it", input = { messages: [{ role: "user", content: "x".repeat(400) }], max_tokens: 700 };
 const model = { run: async () => { calls++; return reply; } }, rationed = ration(model, sql, () => time);
 assert.equal(rationed.left(), 1);
 await rationed.run(gemma, input);
@@ -82,9 +82,18 @@ reply = { response: "not json", usage: { prompt_tokens: 1000, completion_tokens:
 const before = spent();
 await assert.rejects(ask(rationed, "", "", { required: [] }), NoMind);
 assert.ok(spent() > before);
-sql("update thoughts set neurons = 2999");
-await rationed.run(gemma, input);
-assert.ok(spent() > 3000);
+// Calls side by side hold what they may cost, so together they stop before the limit too
+const long = { messages: [{ role: "user", content: "x".repeat(30_000) }], max_tokens: 700 };
+reply = { response: "{}", usage: { prompt_tokens: 10_000, completion_tokens: 700 } }; // 110 neurons, all that the call can cost
+sql("update thoughts set neurons = 4700");
+calls = 0;
+await Promise.allSettled(Array.from({ length: 8 }, () => rationed.run(gemma, long)));
+assert.equal(calls, 2);
+assert.ok(spent() > 4900 && spent() <= 5000);
+// What was held is free again after an error
+await assert.rejects(ration({ run: async () => { throw new Error("busy"); } }, sql, () => time).run(gemma, input), /busy/);
+await rationed.run(gemma, { ...input, max_tokens: 100 });
+sql("update thoughts set neurons = 5000");
 calls = 0;
 // At the limit no model is asked, not even the next one, and a new calendar day changes nothing
 for (const later of [0, 1, 12, 23, 24]) {
@@ -97,11 +106,11 @@ time = 1025 * HOUR;
 assert.equal(rationed.left(), 1);
 await rationed.run(gemma, input);
 assert.ok(calls === 1 && rows().length === 1 && rows()[0].hour === 1025); // The old hour is thrown away
-// No window of 24 hours ever holds more than the share and the one call that crosses it
+// No window of 24 hours ever holds more than the share
 reply = { response: "{}", usage: { prompt_tokens: 40_000, completion_tokens: 0 } };
-const made = [];
-for (time = 2000 * HOUR; time < 2100 * HOUR; time += HOUR / 4) await rationed.run(gemma, input).then(() => made.push(time), () => {});
-for (const start of made) assert.ok(made.filter((at) => at >= start && at < start + 24 * HOUR).length * 40_000 * 9_091 / 1e6 < 3000 + 364);
+const made = [], big = { messages: [{ role: "user", content: "x".repeat(120_000) }], max_tokens: 0 };
+for (time = 2000 * HOUR; time < 2100 * HOUR; time += HOUR / 4) await rationed.run(gemma, big).then(() => made.push(time), () => {});
+for (const start of made) assert.ok(made.filter((at) => at >= start && at < start + 24 * HOUR).length * 40_000 * 9_091 / 1e6 <= 5000);
 assert.ok(made.length > 20);
 // An answer that comes after Argus stopped waiting still counts
 sql("delete from thoughts");
@@ -112,7 +121,7 @@ assert.ok(spent() > 900);
 assert.equal(ration(undefined, sql), undefined);
 
 // What is left, also when Cloudflare refuses before the count says so
-sql("update thoughts set neurons = 750");
+sql("update thoughts set neurons = 1250");
 assert.equal(rationed.left(), 0.75);
 const shut = ration({ run: async () => { throw new Error("4006: you have used up your daily free allocation of 10,000 neurons"); } }, sql, () => time);
 assert.equal(shut.left(), 0.75);

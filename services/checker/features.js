@@ -226,8 +226,8 @@ async function attempt(run, test) {
 }
 
 /** Runs the chosen tests side by side. A failure only counts when a second, fresh try fails too. */
-export async function useFeatures(browser, { ai, home, allowed, tests, notes, account }) {
-  const run = { browser, ai, home, allowed, notes, account, until: Date.now() + BUDGET_MS }, { tell } = browser;
+export async function useFeatures(browser, { ai, home, allowed, tests, notes, account, ms = BUDGET_MS }) {
+  const run = { browser, ai, home, allowed, notes, account, until: Date.now() + Math.min(BUDGET_MS, ms) }, { tell } = browser;
   const verdicts = [];
   let mindless = null;
   const settleOn = (test, { verdict, saw, evidence = "", done = [], page = test.start, picture }, more = {}) => {

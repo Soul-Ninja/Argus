@@ -17,6 +17,7 @@ const TESTS_A_DAY = 10; // For one account
 const MAX_SITES = 10;
 const KEPT_RUNS = 10; // For each website
 const SESSION_DAYS = 30;
+const FEATURES_S = 60, FEATURES_AI = 20; // The browser time and the per cent of the AI share that are needed to start using features
 const BUDGET_MS = 65_000; // Of browser time for one test. The free plan has ten minutes a day for everyone
 const RETRY_MS = 22_000; // Kept free of new pages, to try failures again
 const MAX_SAVED = 1_600_000; // Letters in one result. A row holds two million bytes
@@ -137,7 +138,7 @@ export class Eyes extends DurableObject {
       const [run] = what === "runs" ? this.sql("select runs.id, site, address, runs.events, tried.events tried from runs join sites on sites.id = runs.site left join tried on run = runs.id where runs.id = ? and sites.account = ?", id, account.id) : [];
       if (what === "runs" && !run) return say(404, "That test isn't in your workspace.");
       if (route === "GET runs/:id") return new Response(run.events + (run.tried ?? ""), { headers: { ...PRIVATE, "Content-Type": "application/x-ndjson" } });
-      if (route === "POST runs/:id/tests") return this.tryFeatures(account, run, (await request.text()).slice(0, 20_000));
+      if (route === "POST runs/:id/tests") return await this.tryFeatures(account, run, (await request.text()).slice(0, 20_000));
       return say(404, "There is nothing here.");
     } catch (error) {
       if (error instanceof Refused) return say(422, error.message);
@@ -346,10 +347,15 @@ export class Eyes extends DurableObject {
   }
 
   /** Uses the features that the owner chose. A new try replaces the last one. */
-  tryFeatures(account, run, body) {
+  async tryFeatures(account, run, body) {
     const line = run.events.split("\n").find((each) => each.startsWith('{"plan"'));
     if (!line) throw new Refused("There is no plan for this test. Test the website again first.");
     const { plan } = JSON.parse(line), choice = readChoice(body, plan), home = new URL(run.address);
+    // Said before anything starts, so the last result stays and the try does not count.
+    this.clock = null;
+    const { ai } = await this.credit(account), seconds = this.clock.used >= 0 ? FREE_BROWSER_S - this.clock.used : Infinity;
+    if (ai < FEATURES_AI) throw new Refused("There isn't enough free AI left to use the features properly, so Argus didn't start. It comes back bit by bit over 24 hours. Your last result is still here.");
+    if (seconds < FEATURES_S) throw new Refused("There isn't enough free browser time left to use the features properly, so Argus didn't start. It comes back at midnight UTC. Your last result is still here.");
     const own = choice.tests.filter((test) => test.id.startsWith("o")).map((test) => test.goal).join("\n");
     return this.stream(account, { id: run.site }, async (tell, lines, pass) => {
       this.sql("insert into extras (site, own) values (?, ?) on conflict (site) do update set own = excluded.own", run.site, own);
@@ -360,7 +366,7 @@ export class Eyes extends DurableObject {
       Object.assign(browser, { tell, pass });
       try {
         // The account is used from here and never stored.
-        const { passed, failed, unsure } = await useFeatures(browser, { ai: this.ai, home, allowed, ...choice });
+        const { passed, failed, unsure } = await useFeatures(browser, { ai: this.ai, home, allowed, ...choice, ms: (seconds - 5) * 1000 });
         this.sql("insert or replace into tried select id, ?, ?, ?, ? from runs where id = ?", passed, failed, unsure, lines.join(""), run.id);
         if (this.sql("select 1 from sites where id = ?", run.site).length) this.remember(run.site, lines, true);
       } finally { browser.close(); }

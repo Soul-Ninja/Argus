@@ -66,6 +66,15 @@
     }), { duration: (wide / speed) * 1000, fill: "both" }).finished.then(() => box.remove(), () => {});
   }
 
+  // When a test ends, the ones that are out leave at once: walkers duck behind their edge and fliers go up and away.
+  new MutationObserver(() => {
+    if (busy()) return;
+    for (const bug of layer.querySelectorAll(".critter")) {
+      const box = bug.parentElement;
+      bug.animate({ translate: box.className === "air" ? "0 -100vh" : "0 64px" }, { duration: 350, easing: "ease-in", fill: "forwards" }).finished.then(() => box.remove(), () => {});
+    }
+  }).observe(document.body, { attributeFilter: ["data-testing"] });
+
   function next() {
     const wait = busy() ? between(1800, 4200) : between(12_000, 26_000);
     setTimeout(() => {

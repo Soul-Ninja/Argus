@@ -51,7 +51,10 @@ export class Eyes extends Real {
     };
     super(ctx, { ...env, AI: mind, BROWSER: {
       async fetch(address, { method } = {}) {
-        if (address.endsWith("/v1/limits")) return Response.json({ usedBrowserTimeSeconds: 150 });
+        if (address.endsWith("/v1/limits")) {
+          const low = env.LIVE !== "1" && (await outside(`http://${sites["good.argus-check.com"]}/low`)).ok;
+          return Response.json({ usedBrowserTimeSeconds: low ? 560 : 150 });
+        }
         if (method === "POST") {
           // Cloudflare says the same for every limit, apart from how long to wait.
           const full = env.LIVE !== "1" && (await outside(`http://${sites["good.argus-check.com"]}/full`)).ok;
