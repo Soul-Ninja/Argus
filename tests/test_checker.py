@@ -318,7 +318,7 @@ def test_a_firewall_is_respected_until_its_owner_gives_argus_a_pass(checker):
     given = next(e["pass"] for e in events if "pass" in e)
     site = checker.add(person, url)
     assert checker.call(person, "GET", f"sites/{site}")[1][0]["pass"] == given and given["by"] == "Vercel"
-    assert checker.call(person, "GET", "me")[1][0]["left"] == 6  # A closed door does not use up a test
+    assert checker.call(person, "GET", "me")[1][0]["left"] == 10  # A closed door does not use up a test
     Sites.right_pass = given["pass"]
     Sites.passes.clear()
     _, events = checker.test(url, person)
@@ -337,7 +337,7 @@ def test_a_key_from_vercel_lets_argus_in_and_stays_secret(checker):
     assert checker.call(909, "PUT", f"sites/{site}/key", {"key": key})[0] == 404
     checker.call(person, "PUT", f"sites/{site}/key", {"key": "an-old-key-that-is-wrong"})
     _, events = checker.test(url, person)
-    assert "did not accept the key" in events[-1]["problem"] and checker.call(person, "GET", "me")[1][0]["left"] == 6
+    assert "did not accept the secret" in events[-1]["problem"] and checker.call(person, "GET", "me")[1][0]["left"] == 10
     assert checker.call(person, "PUT", f"sites/{site}/key", {"key": f" {key} "})[0] == 204
     Sites.passes.clear()
     _, events = checker.test(url, person)
@@ -390,25 +390,25 @@ def test_the_owner_pastes_the_key_into_the_box(checker):
         if path.endswith("/key"):
             return route.fulfill(status=204)
         if path.endswith("/runs"):
-            return route.fulfill(body=json.dumps({"pass": site["pass"] | {"key": True}}) + "\n" + json.dumps({"problem": "Vercel did not accept the key."}) + "\n")
-        route.fulfill(json=site if path.startswith("sites") else {"login": "ada", "left": 6, "sites": []})
+            return route.fulfill(body=json.dumps({"pass": site["pass"] | {"key": True}}) + "\n" + json.dumps({"problem": "Vercel did not accept the secret."}) + "\n")
+        route.fulfill(json=site if path.startswith("sites") else {"login": "ada", "left": 6, "of": 10, "credit": {"left": 60, "you": 60, "ai": 80, "browser": 90}, "sites": []})
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_page()
         page.route("**/api/**", api)
         page.goto(f"{checker.url}/app#site/s")
-        expect(page.get_by_role("link", name="Open Vercel")).to_have_attribute("href", re.compile("deployment-protection"))
+        expect(page.get_by_role("link", name="Open the right page in Vercel")).to_have_attribute("href", re.compile("%23protection-bypass-for-automation"))
         expect(page.get_by_text("x-argus-pass")).to_be_hidden()  # The longer way stays folded
         page.get_by_role("button", name="Save and test").click()
-        expect(page.get_by_text("Paste the key from Vercel first.")).to_be_visible()
-        page.get_by_label("Paste the key here").fill("Zk3vXq81LmPw05TyRb7NcHd2")
+        expect(page.get_by_text("Paste the secret from Vercel first.")).to_be_visible()
+        page.get_by_label("Paste the secret here").fill("Zk3vXq81LmPw05TyRb7NcHd2")
         page.get_by_role("button", name="Save and test").click()
-        expect(page.get_by_text("Vercel did not accept the key.")).to_be_visible()
-        expect(page.get_by_label("Paste the key here")).to_have_value("")
+        expect(page.get_by_text("Vercel did not accept the secret.")).to_be_visible()
+        expect(page.get_by_label("Paste the secret here")).to_have_value("")
         page.get_by_role("button", name="More for this website").click()
-        page.get_by_role("menuitem", name="Forget Vercel key").click()
-        expect(page.get_by_text("The key is forgotten.")).to_be_visible()
+        page.get_by_role("menuitem", name="Forget Vercel secret").click()
+        expect(page.get_by_text("The secret is forgotten.")).to_be_visible()
         browser.close()
     assert [entry[:2] for entry in sent] == [("PUT", "sites/s/key"), ("POST", "sites/s/runs"), ("DELETE", "sites/s/key")]
 
@@ -461,12 +461,13 @@ def test_a_workspace_is_private(checker):
     # Another website cannot act in a visitor's name.
     assert checker.send("DELETE", f"sites/{site}", cookie=checker.sessions[ada], origin="https://elsewhere.example")[0] == 403
     _, [home] = checker.call(ada, "GET", "me")
-    assert (home["login"], home["left"], len(home["sites"])) == ("person901", 5, 1)
+    assert (home["login"], home["left"], len(home["sites"])) == ("person901", 9, 1)
+    assert home["credit"]["you"] == 90 and home["credit"]["browser"] == home["credit"]["left"] == 75 <= home["credit"]["ai"]
     # Deleting an account leaves nothing behind, and does not bring back the day's tests.
     assert checker.call(ada, "DELETE", "me")[0] == 204 and checker.call(ada, "GET", "me")[0] == 401
     checker.sign_in(ada)
     _, [home] = checker.call(ada, "GET", "me")
-    assert home["sites"] == [] and home["left"] == 5
+    assert home["sites"] == [] and home["left"] == 9
     assert checker.call(ada, "DELETE", "session")[0] == 204 and checker.call(ada, "GET", "me")[0] == 401
 
 
@@ -476,7 +477,7 @@ def test_limits_and_permission(checker):
         status, [answer] = checker.call(person, "POST", "sites", body)
         assert status == 422 and words in answer["problem"]
     site = checker.add(person, "http://nowhere.argus-check.com")
-    for _ in range(6):
+    for _ in range(10):
         assert checker.call(person, "POST", f"sites/{site}/runs")[0] == 200
     status, [answer] = checker.call(person, "POST", f"sites/{site}/runs")
     assert status == 429 and "for today" in answer["problem"]
@@ -547,7 +548,10 @@ def test_a_visitor_signs_up_tests_a_site_and_finds_it_again(checker):
         Sites.full = False
         # Deleting lives in the menu of the website, and the account in the settings.
         page.get_by_role("link", name="Home", exact=True).click()
-        expect(page.get_by_text("4 tests left today").first).to_be_visible()
+        expect(page.get_by_text("75% of today's credit left", exact=True)).to_be_visible()
+        page.goto(f"{checker.url}/app#settings")
+        expect(page.locator("#parts")).to_contain_text("8 of 10 left")
+        page.goto(f"{checker.url}/app#home")
         page.get_by_role("button", name="More for club.argus-check.com").click()
         page.get_by_role("menuitem", name="Delete website").click()
         page.get_by_role("button", name="Cancel").click()

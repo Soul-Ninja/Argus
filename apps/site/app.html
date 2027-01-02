@@ -48,6 +48,7 @@
 <a href="/#setup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>GitHub setup</a>
 </nav>
 <div class="recent" id="recent" hidden><h2>Websites</h2><ul></ul></div>
+<a class="credit" href="#settings"><span>Credit left today</span><b data-credit></b><span class="bar-of" aria-hidden="true"><i data-credit-bar></i></span></a>
 <button type="button" class="who" data-menu="me-menu" aria-haspopup="menu"><span class="face" aria-hidden="true"></span><b id="login"></b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></svg></button>
 </div>
 
@@ -64,6 +65,7 @@
 <div class="paste"><input type="text" id="address" name="url" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" maxlength="500" placeholder="your-website.com" aria-describedby="test-note trouble"><button class="button" type="submit"><span class="o" aria-hidden="true"></span>Test it</button></div>
 <label class="tick"><input type="checkbox" name="permission">This is my website, or I have permission to test it</label>
 <p class="trouble" id="trouble" role="alert"></p>
+<p class="small-print"><b data-credit></b> of today's credit left. A full test uses about 20%.</p>
 <p class="small-print" id="test-note">First Argus only looks around: up to ten pages, each on a desktop and a phone screen. Then it tells you what it found and asks what to test.</p>
 </form>
 </div>
@@ -71,8 +73,8 @@
 <div class="view" id="settings" hidden>
 <header class="top"><h1>Settings</h1></header>
 <section class="setting"><h2>Account</h2><div><p>Signed in with GitHub as <b id="settings-name"></b>.</p><button type="button" class="button small plain" data-leave>Sign out</button></div></section>
-<section class="setting"><h2>Usage</h2><div><p id="settings-left"></p><p class="soft">Looking around counts as one test, and using the features as another. Argus runs on free services, which also have a daily limit for everyone together.</p></div></section>
-<section class="setting"><h2>What Argus keeps</h2><div><p>Your GitHub name, your websites, and the last ten results of each with their pictures. If you give it a Vercel key, that is kept with the website until you remove either one. A test account that you type in is used for that one run and never kept.</p></div></section>
+<section class="setting"><h2>Credit</h2><div><p class="big-credit"><b data-credit></b> left today</p><dl class="parts" id="parts"></dl><p class="soft">Argus runs on free services with a daily amount that everyone shares. Your credit is the lowest of these three. A full test uses about 20%: half for looking around, half for using the features. <span id="refill"></span></p></div></section>
+<section class="setting"><h2>What Argus keeps</h2><div><p>Your GitHub name, your websites, and the last ten results of each with their pictures. If you give it a secret from Vercel, that is kept with the website until you remove either one. A test account that you type in is used for that one run and never kept.</p></div></section>
 <section class="setting"><h2>Delete account</h2><div><p>Removes your account, websites and results for good.</p><button type="button" class="button small danger" id="forget">Delete account</button></div></section>
 </div>
 
@@ -85,11 +87,11 @@
 <p id="pass-why"></p>
 <form id="key-form" hidden novalidate>
 <ol>
-<li><a class="button small" href="https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fdeployment-protection&amp;title=Let+Argus+in" target="_blank" rel="noopener noreferrer">Open Vercel</a> and choose this website's project.</li>
-<li>Find <b>Protection Bypass for Automation</b>, press <b>Add</b> and copy the new key.</li>
-<li><label for="key">Paste the key here</label><div class="paste"><input type="password" id="key" autocomplete="off" spellcheck="false" maxlength="300" aria-describedby="key-note key-trouble"><button type="submit" class="button">Save and test</button></div><p class="trouble" id="key-trouble" role="alert"></p></li>
+<li><a class="button small go" href="https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fdeployment-protection%23protection-bypass-for-automation&amp;title=Let+Argus+in" target="_blank" rel="noopener noreferrer">Open the right page in Vercel<svg aria-hidden="true"><use href="#i-out"/></svg></a><p>Choose your team, and this website's project if Vercel asks. You land on the right section.</p></li>
+<li>Press <b>Add Secret</b> there and copy the secret it makes.<figure class="look-for"><div aria-hidden="true"><b>Protection Bypass for Automation</b><i></i><i></i><span>+ Add Secret</span></div><figcaption>Look for this section in Vercel. It has a blue outline.</figcaption></figure></li>
+<li><label for="key">Paste the secret here</label><div class="paste"><input type="password" id="key" autocomplete="off" spellcheck="false" maxlength="300" aria-describedby="key-note key-trouble"><button type="submit" class="button">Save and test</button></div><p class="trouble" id="key-trouble" role="alert"></p></li>
 </ol>
-<p class="soft" id="key-note">This is Vercel's free way to let testing tools in. The key also opens private previews of the same project, so Argus sends it only to this website and never shows it again. You can delete it in Vercel at any time.</p>
+<p class="soft" id="key-note">This is Vercel's free way to let testing tools in. The secret also opens private previews of the same project, so Argus sends it only to this website and never shows it again. You can delete it in Vercel at any time.</p>
 </form>
 <details id="by-rule"><summary>Make a firewall rule instead</summary>
 <ol id="pass-steps"></ol>
@@ -108,7 +110,7 @@
 </div>
 
 <div class="menu" id="me-menu" popover role="menu"><a role="menuitem" href="#settings"><svg aria-hidden="true"><use href="#i-gear"/></svg>Settings</a><button type="button" role="menuitem" data-leave><svg aria-hidden="true"><use href="#i-leave"/></svg>Sign out</button></div>
-<div class="menu" id="site-menu" popover role="menu"><a role="menuitem" data-open target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#i-out"/></svg>Open website</a><button type="button" role="menuitem" data-print><svg aria-hidden="true"><use href="#i-page"/></svg>Save report as PDF</button><button type="button" role="menuitem" data-forget-key><svg aria-hidden="true"><use href="#i-leave"/></svg>Forget Vercel key</button><hr><button type="button" role="menuitem" class="bad" data-remove><svg aria-hidden="true"><use href="#i-bin"/></svg>Delete website</button></div>
+<div class="menu" id="site-menu" popover role="menu"><a role="menuitem" data-open target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#i-out"/></svg>Open website</a><button type="button" role="menuitem" data-print><svg aria-hidden="true"><use href="#i-page"/></svg>Save report as PDF</button><button type="button" role="menuitem" data-forget-key><svg aria-hidden="true"><use href="#i-leave"/></svg>Forget Vercel secret</button><hr><button type="button" role="menuitem" class="bad" data-remove><svg aria-hidden="true"><use href="#i-bin"/></svg>Delete website</button></div>
 <dialog id="sure" aria-labelledby="sure-title"><h2 id="sure-title"></h2><p id="sure-text"></p><p class="trouble" role="alert"></p><div class="actions"><button type="button" class="button small plain" data-no autofocus>Cancel</button><button type="button" class="button small danger" data-yes></button></div></dialog>
 </body>
 </html>

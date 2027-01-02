@@ -4,7 +4,7 @@ import { sameSite } from "./rules.js";
 import { LOAD_MS, click, openTab, pathOf, pause, settle } from "./tab.js";
 
 const BUDGET_MS = 150_000; // Of browser time for all tests together
-const AT_ONCE = 4;
+const AT_ONCE = 8; // Mostly they wait for the AI, so many fit into one browser
 const PROBLEM = /\b(error|went wrong|failed|couldn.?t|could not|can.?t be|unable to|try again|not found|unavailable|not supported)\b/i;
 const NEEDS_ACCOUNT = /to \w+,? (sign|log) ?in|needs? an account|(sign|log) ?in (to|before|first)|(create|make) an account to|must be (signed|logged) in|please (sign|log) ?in/i;
 
@@ -17,9 +17,12 @@ export const STATE = `(() => {
   const label = (e) => tidy(e.getAttribute("aria-label") || (e.getAttribute("aria-labelledby") || "").split(/\\s+/).map((id) => id && document.getElementById(id)?.innerText).filter(Boolean).join(" ")
     || [...(e.labels || [])].map((l) => l.innerText).join(" ") || (e.matches("input, textarea, select") ? "" : e.innerText) || e.placeholder || e.title
     || [...e.querySelectorAll("img[alt], svg title")].map((n) => n.alt || n.textContent).join(" ") || (e.matches("[type=submit], [type=button]") && e.value) || e.name || e.id).slice(0, 80);
-  const found = [], controls = [];
-  for (const e of area.querySelectorAll("a[href], button, input:not([type=hidden]), select, textarea, summary, [contenteditable=true], [role=button], [role=link], [role=tab], [role=switch], [role=checkbox], [role=radio], [role=option], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox]")) {
-    if (controls.length === 80) break;
+  const main = modal || [...document.querySelectorAll("main, [role=main]")].find(shown) || document.body;
+  const found = [], controls = [], all = [...area.querySelectorAll("a[href], button, input:not([type=hidden]), select, textarea, summary, [contenteditable=true], [role=button], [role=link], [role=tab], [role=switch], [role=checkbox], [role=radio], [role=option], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox]")];
+  // What is open on top or in the main part comes first, and a long menu of the website last.
+  const late = (e) => !main.contains(e) && !e.closest("[role=menu], [role=listbox], [popover], [role=status], [role=alert]");
+  for (const e of [...all.filter((e) => !late(e)), ...all.filter(late)]) {
+    if (controls.length === 60) break;
     // A styled checkbox is often hidden, and its label is what people press.
     const hit = shown(e) ? e : e.matches("[type=checkbox], [type=radio]") ? [...(e.labels || [])].find(shown) : null;
     if (!hit) continue;
@@ -37,12 +40,11 @@ export const STATE = `(() => {
     found.push([e, hit]);
   }
   window.__argusControls = found;
-  const main = modal || [...document.querySelectorAll("main, [role=main]")].find(shown) || document.body;
   const split = (text) => [...new Set((text || "").split("\\n").map(tidy).filter(Boolean))];
   // Short messages and menus often live outside the main part, so changes are looked for everywhere.
   const lines = split(document.body.innerText), own = split(main.innerText);
   const [r, g, b] = (getComputedStyle(document.body).backgroundColor.match(/[\\d.]+/g) || [255, 255, 255]).map(Number);
-  return {url: location.href, path: location.pathname + location.search, lines, text: ((modal ? "A window is open on top of the page.\\n" : "") + own.join("\\n")).slice(0, 2600), controls, size: parseFloat(getComputedStyle(main.querySelector("p, li, span") || main).fontSize),
+  return {url: location.href, path: location.pathname + location.search, lines, text: ((modal ? "A window is open on top of the page.\\n" : "") + own.join("\\n")).slice(0, 2000), controls, size: parseFloat(getComputedStyle(main.querySelector("p, li, span") || main).fontSize),
     dark: (r * 299 + g * 587 + b * 114) / 1000 < 100};
 })()`;
 const REACH = (i) => `(() => {

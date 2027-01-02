@@ -52,7 +52,7 @@ const tried = [{ kind: "click" }];
 assert.ok(doubt({ verdict: "passed", evidence: "1 like" }, [], ["1 like"]) && doubt({ verdict: "passed", evidence: "2 likes" }, tried, ["1 like"]) && doubt({ verdict: "passed", evidence: "" }, tried, ["1 like"]));
 assert.equal(doubt({ verdict: "passed", evidence: "“1 Like”" }, tried, ["now 1 like here"]), null);
 await assert.rejects(ask(undefined, "", "", { required: [] }), NoMind);
-await assert.rejects(ask({ run: async () => { throw new Error("3036: you have used up your daily free allocation of 10,000 neurons"); } }, "", "", { required: [] }), /comes back at midnight/);
+await assert.rejects(ask({ run: async () => { throw new Error("3036: you have used up your daily free allocation of 10,000 neurons"); } }, "", "", { required: [] }), /up to a day/);
 for (const bad of ["x", "{}", JSON.stringify({ tests: ["t1"] }), JSON.stringify({ changes: true, tests: ["t9"] })]) assert.throws(() => readChoice(bad, { start: "/", tests: [{ id: "t1" }] }), Refused);
 
 // The day's share of AI, counted with the same statements in a real database.
@@ -89,3 +89,11 @@ await assert.rejects(ask(slowly, "", "", { required: [] }, { ms: 10, models: [ge
 await new Promise((done) => setTimeout(done, 100));
 assert.ok(spent()[0].neurons > 900);
 assert.equal(ration(undefined, sql, () => day), undefined);
+
+// What is left, also when Cloudflare refuses before the count says so
+sql("update thought set neurons = 1250");
+assert.equal(rationed.left(), 0.75);
+const shut = ration({ run: async () => { throw new Error("4006: you have used up your daily free allocation of 10,000 neurons"); } }, sql, () => day);
+assert.equal(shut.left(), 0.75);
+await assert.rejects(ask(shut, "", "", { required: [] }), /up to a day/);
+assert.equal(shut.left(), 0);

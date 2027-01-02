@@ -12,7 +12,8 @@ import { Blocked, RISKY, Refused, choose, isPublic, readAddress, refuse, robots,
 
 const PAGES = 10;
 const AT_ONCE = 3; // Pages open side by side, each on a desktop and a phone
-const TESTS_A_DAY = 6; // For one account
+const FREE_BROWSER_S = 600; // shortcut: the free plan's day, change it when the account moves to a paid plan
+const TESTS_A_DAY = 10; // For one account
 const MAX_SITES = 10;
 const KEPT_RUNS = 10; // For each website
 const SESSION_DAYS = 30;
@@ -115,7 +116,7 @@ export class Eyes extends DurableObject {
       if (request.method !== "GET" && request.headers.get("Origin") !== url.origin) return say(403, "Use the Argus website for this.");
       const account = await this.account(request);
       if (!account) return say(401, "Sign in first.");
-      if (route === "GET me") return Response.json(this.home(account), { headers: PRIVATE });
+      if (route === "GET me") return Response.json({ ...this.home(account), credit: await this.credit(account) }, { headers: PRIVATE });
       if (route === "DELETE me") return this.forget(account);
       if (route === "DELETE session") return await this.signOut(request);
       if (route === "POST sites") return await this.addSite(account, request);
@@ -193,8 +194,19 @@ export class Eyes extends DurableObject {
     return this.sql("select tests from used where day = ? and account = ?", today(), id)[0]?.tests ?? 0;
   }
 
+  /** How much of today is left, in per cent. The browser and the AI are shared by everyone, so the smallest of the three counts. */
+  async credit({ id }) {
+    if (!this.clock || Date.now() - this.clock.at > 30_000) {
+      const limits = await this.env.BROWSER.fetch("https://browser/v1/limits").then((answer) => answer.json()).catch(() => null);
+      this.clock = { at: Date.now(), used: limits?.usedBrowserTimeSeconds };
+    }
+    const parts = { you: 1 - this.used(id) / TESTS_A_DAY, ai: this.ai?.left() ?? 0, ...(this.clock.used >= 0 && { browser: 1 - this.clock.used / FREE_BROWSER_S }) };
+    const shown = Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, Math.round(Math.min(1, Math.max(0, part)) * 100)]));
+    return { ...shown, left: Math.min(...Object.values(shown)) };
+  }
+
   home({ id, login }) {
-    return { login, left: TESTS_A_DAY - this.used(id), sites: this.sql(`select sites.id, address, at, ${COUNTS} from sites
+    return { login, left: TESTS_A_DAY - this.used(id), of: TESTS_A_DAY, sites: this.sql(`select sites.id, address, at, ${COUNTS} from sites
       left join runs on runs.id = (select id from runs where site = sites.id order by at desc limit 1) left join tried on run = runs.id
       where account = ? order by at is null desc, at desc`, id) };
   }
@@ -238,7 +250,7 @@ export class Eyes extends DurableObject {
   keepKey({ id }, body) {
     let key;
     try { key = String(JSON.parse(body).key).trim(); } catch { throw new Refused("Send the key as JSON."); }
-    if (!/^[\w-]{16,200}$/.test(key)) throw new Refused("That doesn't look like a key from Vercel. Copy the whole value and nothing else.");
+    if (!/^[\w-]{16,200}$/.test(key)) throw new Refused("That doesn't look like a secret from Vercel. Copy the whole value and nothing else.");
     this.sql("insert or replace into keys values (?, ?)", id, key);
     return new Response(null, { status: 204, headers: PRIVATE });
   }
@@ -334,7 +346,7 @@ async function mustBeWelcome(url, pass) {
   const answer = await fetch(url, { redirect: "manual", headers: { "User-Agent": "Argus (+https://argus-web.pages.dev)", ...pass }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
   const by = answer?.headers.get("x-vercel-mitigated") ? "Vercel" : answer?.headers.get("cf-mitigated") ? "Cloudflare" : null;
   await answer?.body?.cancel();
-  if (by) throw Object.assign(new Blocked(by === "Vercel" && pass?.[VERCEL_KEY] ? "Vercel did not accept the key. Copy it once more, or make a new one." : pass && by !== "Vercel" ? `${by} still turned Argus away. Check that the rule is published and that the pass is the same.` : `This website's firewall at ${by} is set to turn robots away.`, by), { early: true });
+  if (by) throw Object.assign(new Blocked(by === "Vercel" && pass?.[VERCEL_KEY] ? "Vercel did not accept the secret. Copy it once more, or make a new one." : pass && by !== "Vercel" ? `${by} still turned Argus away. Check that the rule is published and that the pass is the same.` : `This website's firewall at ${by} is set to turn robots away.`, by), { early: true });
 }
 
 async function rulesOf(url, pass) {

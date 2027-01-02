@@ -6,8 +6,9 @@ import { Refused, sameSite } from "./rules.js";
 
 // Both are on Cloudflare's free plan, which refuses work past the daily amount and charges nothing.
 const MODELS = ["@cf/google/gemma-4-26b-a4b-it", "@cf/zai-org/glm-4.7-flash"];
-const REVIEWER = "@cf/openai/gpt-oss-120b"; // Costs more, and is asked once for each verdict
+const REVIEWER = "@cf/openai/gpt-oss-120b"; // Costs about three times as much, so it only judges failures
 export const MAX_TESTS = 12;
+const PROPOSED = 8; // Every test costs browser time and AI, which are free only up to a daily amount
 export const MAX_STEPS = 14;
 
 /** There is no model to ask, or today's free amount is used up. */
@@ -21,14 +22,21 @@ const PRICES = { // Neurons for a million tokens in and out
   "@cf/google/gemma-4-26b-a4b-it": [9_091, 27_273], "@cf/zai-org/glm-4.7-flash": [5_500, 36_400], "@cf/openai/gpt-oss-120b": [31_818, 68_182],
 };
 
+const REFUSED = /3036|4006|daily free|neurons/i; // How Cloudflare says that the whole account has used its free AI
+
 /** The same models, until the day's share is used. `sql` keeps the count, so it holds for everyone. */
 export function ration(ai, sql, today) {
+  const spent = () => sql("select neurons from thought where day = ?", today())[0]?.neurons ?? 0;
+  let refused = 0;
   return ai && {
+    /** The part of the share that is left, from 1 to 0. Cloudflare can refuse earlier than its own count suggests. */
+    left: () => (Date.now() - refused < 36e5 ? 0 : Math.max(0, 1 - spent() / NEURONS_A_DAY)),
     async run(model, input) {
-      const [spent] = sql("select neurons from thought where day = ?", today());
       // Calls that are already running still finish, so the total can end slightly above the limit.
-      if (spent?.neurons >= NEURONS_A_DAY) throw new NoMind(USED_UP);
-      const answer = await ai.run(model, input), { prompt_tokens: read, completion_tokens: written } = answer?.usage ?? {};
+      if (spent() >= NEURONS_A_DAY) throw new NoMind(USED_UP);
+      const answer = await ai.run(model, input).catch((error) => { if (REFUSED.test(String(error?.message))) refused = Date.now(); throw error; });
+      refused = 0;
+      const { prompt_tokens: read, completion_tokens: written } = answer?.usage ?? {};
       const [into, out] = PRICES[model] ?? PRICES[REVIEWER], guess = (value) => JSON.stringify(value ?? "").length / 4;
       // Counted here, so an answer that comes too late or makes no sense still counts.
       const neurons = ((read ?? guess(input.messages)) * into + (written ?? guess(answer)) * out) / 1e6;
@@ -73,7 +81,7 @@ export async function ask(ai, system, user, schema, { most = 700, ms = 25_000, m
       trouble = new Error("The model left something out");
     } catch (error) {
       if (error instanceof NoMind) throw error;
-      if (/3036|4006|daily free|neurons/i.test(String(error?.message))) throw new NoMind(USED_UP);
+      if (REFUSED.test(String(error?.message))) throw new NoMind("Cloudflare's free AI is used up for now. It can take up to a day to come back.");
       trouble = error;
     }
   }
@@ -87,7 +95,7 @@ const cut = (value, most) => String(value ?? "").replace(/\s+/g, " ").trim().sli
 export async function understand(ai, pages) {
   const seen = pages.slice(0, 10).map((p) => `${p.path}\n${p.text.slice(0, 1100)}\nCONTROLS\n${p.controls.slice(0, 35).map(describe).join("\n")}`).join("\n\n");
   const plan = await ask(ai, `You plan functional tests for a website that was just explored. Say in one or two plain sentences what the website is for. List its features.
-Propose 8 to ${MAX_TESTS} tests that use the features as a person would, covering every feature, above all the ones where people do something: create, edit, save, like, reply, comment, share, search, filter, sort, change a setting.
+Propose 6 to ${PROPOSED} tests that use the features as a person would, covering every feature, above all the ones where people do something: create, edit, save, like, reply, comment, share, search, filter, sort, change a setting.
 Each test stands alone. It starts at one of the paths you were given and has one expected result that can be seen on the page. When something should be kept, it must still be there after a reload.
 Describe what a working website should do, not what you think this one does. Write goal as the steps to take, in order, and expected as one thing to look for. Say exactly how often to press something. Only name buttons that are in CONTROLS. Keep each test to one feature and about three to six steps.
 Plan the tests for a visitor without an account, unless the page says an account is needed. Never plan payments, orders, invitations, messages to real people, or deleting what was there before.
@@ -97,7 +105,7 @@ Ask up to 3 short questions to the owner whose answers would change the tests. $
     purpose: cut(plan.purpose, 400),
     features: plan.features.slice(0, 14).map((f) => ({ name: cut(f.name, 60), what: cut(f.what, 200) })),
     questions: plan.questions.slice(0, 3).map((q) => cut(q, 200)).filter(Boolean),
-    tests: plan.tests.filter((t) => t.title && t.goal && t.expected).slice(0, MAX_TESTS).map((t, i) => ({
+    tests: plan.tests.filter((t) => t.title && t.goal && t.expected).slice(0, PROPOSED).map((t, i) => ({
       id: `t${i + 1}`, feature: cut(t.feature, 60) || "Other", title: cut(t.title, 120), start: paths.has(t.start) ? t.start : pages[0].path,
       goal: cut(t.goal, 400), expected: cut(t.expected, 300), impact: ["High", "Medium", "Low"].includes(t.impact) ? t.impact : "Medium",
     })),
@@ -200,7 +208,7 @@ export async function review(ai, test, { verdict, saw, evidence, done }, text) {
 Pressing another control than the goal names, such as a menu entry with a similar name, is a mistake of the tester. What a filter or a sort order should keep is known to the website, not to you.
 Choose "broken" only when a developer reading the record would agree that it is a bug. Be just as strict with "works": each part of EXPECTED has to show in the record.
 saw: one or two plain sentences for the owner about what happened. Do not mention the tester. cause and fix: only for "broken", the likely cause and what to check, in one or two sentences each, without claiming to have seen the code. Otherwise leave them empty. ${DATA}`,
-  `TEST ${test.title}\nGOAL ${test.goal}\nEXPECTED ${test.expected}\nPAGE\nSTEPS\n${done.map((d, i) => `${i + 1}. ${d.say}: ${d.then}`).join("\n")}\nTHE PAGE AT THE END\n${text.slice(0, 1800)}\nEND\nTHE TESTER SAYS it ${verdict}: ${cut(saw, 300)} (${cut(evidence, 200)})`, REVIEW, { most: 1500, models: [REVIEWER, MODELS[0]] });
+  `TEST ${test.title}\nGOAL ${test.goal}\nEXPECTED ${test.expected}\nPAGE\nSTEPS\n${done.map((d, i) => `${i + 1}. ${d.say}: ${d.then}`).join("\n")}\nTHE PAGE AT THE END\n${text.slice(0, 1800)}\nEND\nTHE TESTER SAYS it ${verdict}: ${cut(saw, 300)} (${cut(evidence, 200)})`, REVIEW, { most: 1500, models: verdict === "failed" ? [REVIEWER, MODELS[0]] : MODELS });
   const name = (value) => cut(value, 400).replace(/\bthe (tester|user)\b/gi, "Argus");
   return {
     verdict: { works: "passed", broken: "failed", "needs account": "blocked" }[second.result] ?? "unsure", saw: name(second.saw),

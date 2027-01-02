@@ -43,10 +43,26 @@ const here = () => all(".side a").forEach((a) => (a.pathname === location.pathna
 const go = (error) => { if (!$("#inside").hidden) { $("#site-trouble").textContent = $("#trouble").textContent = error.message; } else if ($("#door").hidden) knock(error.message); };
 addEventListener("hashchange", () => { scrollTo(0, 0); show().catch(go); });
 
-function welcome({ login, left, sites }) {
+function credit({ credit: { left, you, ai, browser }, left: tests, of }) {
+  all("[data-credit]").forEach((each) => { each.textContent = `${left}%`; });
+  const bar = (part) => { const box = make("span", "", part < 20 ? "bar-of low" : "bar-of"), fill = make("i"); fill.style.scale = `${part / 100} 1`; box.append(fill); return box; };
+  $("[data-credit-bar]").style.scale = `${left / 100} 1`;
+  $(".side .bar-of").classList.toggle("low", left < 20);
+  $("#parts").replaceChildren(...[["Your own tests", you, `${tests} of ${of} left`], ["AI, shared by everyone", ai, ai ? "" : "Used up for now, so features can't be tested"], ["Browser time, shared by everyone", browser, browser === 0 ? "Used up for now, so no website can be opened" : ""]]
+    .filter(([, part]) => part !== undefined).map(([name, part, note]) => {
+      const row = make("div"), label = make("dt", name);
+      if (note) label.append(make("small", note));
+      row.append(label, make("dd", `${part}%`), bar(part));
+      return row;
+    }));
+  $("#refill").textContent = `It fills up again ${when(new Date().setUTCHours(24, 0, 0, 0))}, though the AI sometimes takes longer.`;
+}
+function welcome(me) {
+  const { login, sites, credit: today } = me;
+  credit(me);
   $("#login").textContent = $("#settings-name").textContent = login;
   $(".face").textContent = login[0];
-  $("#left").textContent = $("#settings-left").textContent = left ? `${plural(left, "test")} left today` : "No tests left today. They come back at midnight UTC.";
+  $("#left").textContent = `${today.left}% of today's credit left`;
   $("#recent").hidden = !sites.length;
   $("#recent ul").replaceChildren(...sites.slice(0, 6).map((each) => {
     const item = make("li"), link = make("a", nameOf(each.address));
@@ -241,6 +257,7 @@ async function listen(path, body, current, mine) {
     }
   }
   again.disabled = false;
+  ask("GET", "me").then((answer) => answer.json()).then(credit, () => {});
 }
 function run(current) {
   result = fresh(null, true);
@@ -258,20 +275,26 @@ function showPass(given) {
   // Vercel has a shorter way, so there the rule is only the second choice.
   const short = given.by === "Vercel", rule = $("#by-rule");
   $("#key-form").hidden = !short;
-  $("#key").placeholder = given.key ? "A key is saved. Paste another to replace it" : "";
+  $("#key").placeholder = given.key ? "One is saved. Paste another to replace it" : "";
   rule.open = !short;
   $("summary", rule).hidden = !short;
   const steps = {
-    Vercel: ["In Vercel, open the website's project and choose Firewall. Press ⋯, then Configure.", "Press Add New and make a rule called Argus. Under If, pick the request header, with the name and value below.", "Under Then, pick Bypass. Save the rule, press Review Changes and publish them."],
-    Cloudflare: ["In Cloudflare, open the website's domain and choose Security, then Security rules.", "Create a custom rule called Argus that matches a header with the name and value below.", "Choose Skip as the action, tick the protections that are on, and deploy it."],
+    Vercel: ["Choose your team, and this website's project if Vercel asks. Press ⋯, then Configure.", "Press Add New and make a rule called Argus. Under If, pick the request header, with the name and value below.", "Under Then, pick Bypass. Save the rule, press Review Changes and publish them."],
+    Cloudflare: ["Choose your account and this website's domain. You land on Security rules.", "Create a custom rule called Argus that matches a header with the name and value below.", "Choose Skip as the action, tick the protections that are on, and deploy it."],
   }[given.by] ?? ["Open the settings of the firewall or bot protection in front of the website.", "Add a rule that lets a request through when it has the header below.", "Save and publish it."];
   $("#pass-steps").replaceChildren(...steps.map((text) => make("li", text)));
+  const there = { Vercel: "https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Ffirewall&title=Let+Argus+in", Cloudflare: "https://dash.cloudflare.com/?to=/:account/:zone/security/security-rules" }[given.by];
+  if (there) {
+    const link = Object.assign(make("a", `Open the right page in ${given.by}`, "button small go"), { href: there, target: "_blank", rel: "noopener noreferrer" });
+    link.append(icon("out"));
+    $("#pass-steps").firstChild.prepend(link);
+  }
 }
 $("#key-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const field = $("#key"), trouble = $("#key-trouble"), button = $("button", event.target), mine = open;
   trouble.textContent = "";
-  if (!field.value.trim()) { trouble.textContent = "Paste the key from Vercel first."; field.focus(); return; }
+  if (!field.value.trim()) { trouble.textContent = "Paste the secret from Vercel first."; field.focus(); return; }
   button.disabled = true;
   try {
     await ask("PUT", `sites/${shown.id}/key`, { key: field.value });
@@ -282,7 +305,7 @@ $("#key-form").addEventListener("submit", async (event) => {
   } catch (error) { trouble.textContent = error.message; }
   button.disabled = false;
 });
-$("[data-forget-key]").addEventListener("click", () => ask("DELETE", `sites/${shown.id}/key`).then(() => { shown.pass.key = false; $("#step").textContent = "The key is forgotten. Delete it in Vercel too if nothing else uses it."; }).catch(go));
+$("[data-forget-key]").addEventListener("click", () => ask("DELETE", `sites/${shown.id}/key`).then(() => { shown.pass.key = false; $("#step").textContent = "The secret is forgotten. Delete it in Vercel too if nothing else uses it."; }).catch(go));
 all(".copy-it").forEach((button) => button.addEventListener("click", async () => {
   const text = button.previousElementSibling;
   try { await navigator.clipboard.writeText(text.textContent); button.textContent = "Copied"; } catch { getSelection().selectAllChildren(text); button.textContent = "Press Ctrl+C"; }
