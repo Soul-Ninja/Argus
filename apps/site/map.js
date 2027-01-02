@@ -100,16 +100,16 @@ function makeMap(root, pick) {
     const known = find(path);
     if (known && (from === undefined || nodes.has(path))) return known;
     const key = path, parent = from ? find(from) : null;
-    const item = document.createElement("li"), button = element("button", "node"), shot = element("span", "node-shot"), phone = element("span", "node-phone"), dots = element("span", "node-dots");
+    const item = document.createElement("li"), button = element("button", "node"), shot = element("span", "node-shot"), phone = element("span", "node-phone"), dots = element("span", "node-dots"), bugs = element("span", "node-bugs");
     button.type = "button";
     const state = element("span", "node-state"), chips = element("span", "node-chips");
     shot.append(dots);
-    button.append(shot, phone, element("b", "", key), state);
+    button.append(bugs, shot, phone, element("b", "", key), state);
     item.append(chips, button);
     button.addEventListener("click", () => pick(key));
     list.append(item);
     const first = nodes.values().next().value, up = parent ?? first;
-    const node = { path: key, item, button, shot, phone, dots, state, chips, x: 0, y: 0, depth: up ? Math.min(DEEPEST, up.depth + 1) : 0, from: up?.path };
+    const node = { path: key, item, button, shot, phone, dots, state, chips, bugs, x: 0, y: 0, depth: up ? Math.min(DEEPEST, up.depth + 1) : 0, from: up?.path };
     nodes.set(key, node);
     if (up) { node.branch = svg("path", { class: "branch", pathLength: 1 }); lines.prepend(node.branch); }
     arrange();

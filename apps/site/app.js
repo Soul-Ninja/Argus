@@ -6,6 +6,7 @@ const icon = (name) => { const box = document.createElement("span"); box.innerHT
 const press = (text, className, act) => { const button = make("button", text, className); button.type = "button"; button.addEventListener("click", act); return button; };
 const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 const nameOf = (address) => { const url = new URL(address); return url.hostname + (url.pathname === "/" ? "" : url.pathname) + url.search; };
+const labelOf = (site) => site.name || nameOf(site.address);
 const LOST = "Argus can't be reached right now. Try again in a minute.";
 const WORDS = { passed: "Passed", failed: "Failed", unsure: "Not certain", blocked: "Blocked", skipped: "Not run", waiting: "Waiting" };
 
@@ -30,6 +31,7 @@ async function show() {
   const screen = ["home", "new", "site", "settings"].includes(view) ? view : "home";
   all(".view").forEach((v) => { v.hidden = v.id !== screen; });
   const current = () => mine === open;
+  $("#home-trouble").textContent = "";
   const loading = screen === "site" ? site(id, current) : null;
   const me = await (await ask("GET", "me")).json();
   if (!current()) return;
@@ -40,7 +42,7 @@ async function show() {
   await loading;
 }
 const here = () => all(".side a").forEach((a) => (a.pathname === location.pathname && a.hash === (location.hash || "#home") ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-const go = (error) => { if (!$("#inside").hidden) { $("#site-trouble").textContent = $("#trouble").textContent = error.message; } else if ($("#door").hidden) knock(error.message); };
+const go = (error) => { if (!$("#inside").hidden) { $("#home-trouble").textContent = $("#site-trouble").textContent = $("#trouble").textContent = error.message; } else if ($("#door").hidden) knock(error.message); };
 addEventListener("hashchange", () => { scrollTo(0, 0); show().catch(go); });
 
 function credit({ credit: { left, you, ai, browser }, left: tests, of }) {
@@ -65,9 +67,9 @@ function welcome(me) {
   $("#left").textContent = `${today.left}% of the credit left`;
   $("#recent").hidden = !sites.length;
   $("#recent ul").replaceChildren(...sites.slice(0, 6).map((each) => {
-    const item = make("li"), link = make("a", nameOf(each.address));
+    const item = make("li"), link = make("a", labelOf(each));
     link.href = `#site/${each.id}`;
-    link.title = link.textContent;
+    link.title = nameOf(each.address);
     item.append(link);
     return item;
   }));
@@ -100,26 +102,139 @@ function table(headings, rows, className) {
   return box;
 }
 
-function home({ sites }) {
-  if (!sites.length) {
-    const empty = make("div", "", "empty"), words = make("div"), start = make("a", "Test a website", "button small");
-    start.href = "#new";
-    words.append(make("h2", "No websites yet"), make("p", "Give Argus an address. It looks around, tells you what it understood, asks what to test, and then uses the website while you watch."), start);
-    empty.append(words, Object.assign(new Image(), { src: "art/cow.svg", width: 372, height: 280, alt: "" }));
-    return $("#sites").replaceChildren(empty);
-  }
-  $("#sites").replaceChildren(table(["Website", "Last result", "Tested", ""], sites.map((each) => {
-    const link = make("a", nameOf(each.address)), more = press("", "dots", () => menu($("#site-menu"), more, each));
-    link.href = `#site/${each.id}`;
-    more.setAttribute("aria-label", `More for ${link.textContent}`);
-    more.setAttribute("aria-haspopup", "menu");
-    more.append(icon("dots"));
-    return [link, each.at ? marks(each) : make("span", "Not tested yet", "soft"), each.at ? ago(each.at) : "", more];
-  }), "sites"));
+let menuSite = null, shown = {};
+const SITE_MENU = (each) => {
+  const more = press("", "dots", () => menu($("#site-menu"), more, each));
+  more.setAttribute("aria-label", `More for ${labelOf(each)}`);
+  more.setAttribute("aria-haspopup", "menu");
+  more.append(icon("dots"));
+  return more;
+};
+const linkTo = (site, text, className) => Object.assign(make("a", text, className), { href: `#site/${site}` });
+const NEWS = [ // Newest first. Only things that are really there
+  ["2 January 2027", "Your workspace, your way", "Give it a name and a cover, and name your websites."],
+  ["2 January 2027", "Argus tests your features", "It says what your website is for, asks what to test, and uses it on a live map."],
+  ["2 January 2027", "An easier way in on Vercel", "One button opens the exact page where you let Argus in."],
+];
+const FAULTS = {
+  loads: "A page doesn't open", fits: "Too wide for the screen", covered: "A control is covered", keyboard: "The keyboard can't reach everything",
+  focus: "You can't see where the keyboard is", names: "Something has no name for screen readers", images: "Pictures are missing",
+  clipped: "Text is cut off", shift: "The page jumps while loading", speed: "The server is slow",
+  interaction: "A menu freezes the page", search: "The search leads to an error",
+};
+const BUGS = {
+  loads: "Dead page", fits: "Too wide", covered: "Covered button", keyboard: "No keyboard", focus: "Lost focus", names: "No name",
+  images: "Missing picture", clipped: "Cut-off text", shift: "Jumpy page", speed: "Slow server", interaction: "Frozen menu",
+};
+const bug = (kind) => { const box = document.createElement("span"); box.className = "bug-art"; box.innerHTML = `<svg viewBox="-70 -62 140 70" aria-hidden="true"><use href="art/bugs.svg#${kind === "search" ? "loads" : kind}" x="-70" y="-62" width="140" height="70"/></svg>`; return box; };
+
+function dress(look, login) {
+  const { name, figure = "cow", colour = "green" } = look ?? {};
+  const cover = $("#cover");
+  cover.dataset.figure = figure;
+  cover.dataset.colour = colour;
+  $("#cover-name").textContent = name || `${login}'s workspace`;
+}
+let mine = null;
+function home(me) {
+  const { sites, login, look, found, caught, own, steps } = mine = me, by = new Map(sites.map((each) => [each.id, each]));
+  dress(look, login);
+  const broken = found.filter((each) => each.level === "failed").length, tested = sites.filter((each) => each.at);
+  $("#cover-news").textContent = !sites.length ? "Give Argus an address. It looks around, asks what to test, and uses the website while you watch."
+    : !tested.length ? "Your website is here. Let Argus take a first look." : broken ? `${plural(broken, "thing")} to fix. Argus last looked at ${labelOf(tested[0])} ${ago(tested[0].at)}.` : `Nothing is proven broken. Argus last looked at ${labelOf(tested[0])} ${ago(tested[0].at)}.`;
+
+  const first = sites.at(0), last = tested[0];
+  const path = [
+    ["Add a website", "Any website that is yours, or that you may test.", sites.length > 0, "#new", "Add one"],
+    ["Let Argus look around", "It opens the pages on a desktop and a phone.", !!steps.looked, first && `#site/${first.id}`, "Open it"],
+    ["Test its features", "Choose what Argus should try for you.", !!steps.used, last && `#site/${last.id}`, "Choose tests"],
+    ["Make it yours", "Pick a name and a cover for this workspace.", !!look, null, "Make it yours"],
+    ["Fix it, test again", "See whether the fix really worked.", !!steps.again, last && `#site/${last.id}`, "Test again"],
+  ];
+  const done = path.filter(([, , ok]) => ok).length, next = path.findIndex(([, , ok]) => !ok);
+  $("#start").hidden = done === path.length;
+  $("#start-count").textContent = `${done} of ${path.length} done`;
+  $("#path").replaceChildren(...path.map(([title, text, ok, href, action], i) => {
+    const item = make("li", "", ok ? "done" : i === next ? "next" : ""), eye = make("span", "", "step-eye"), words = make("div");
+    words.append(make("h3", title), make("p", text, "soft"));
+    if (ok) words.firstChild.append(make("span", " (done)", "unseen"));
+    if (i === next) words.append(href ? Object.assign(make("a", action, "button small"), { href }) : press(action, "button small", openDress));
+    item.append(eye, words);
+    return item;
+  }));
+
+  $("#sites").replaceChildren(sites.length ? table(["Website", "Last result", "Tested", ""], sites.map((each) => {
+    const cell = make("span", "", "site-cell"), face = make("span", "", "face-of"), words = make("span"), link = linkTo(each.id, labelOf(each));
+    if (each.face) face.append(Object.assign(new Image(), { src: `/api/sites/${each.id}/face?${each.at}`, alt: "", loading: "lazy" })); else face.append(make("span", labelOf(each)[0].toUpperCase()));
+    words.append(link);
+    if (each.name) words.append(make("small", nameOf(each.address)));
+    cell.append(face, words);
+    return [cell, each.at ? marks(each) : make("span", "Not tested yet", "soft"), each.at ? ago(each.at) : "", SITE_MENU(each)];
+  }), "sites") : make("p", "None yet. The first one appears here with its picture.", "soft"));
+
+  const shownFixes = found.filter((each) => by.has(each.site)).slice(0, 5);
+  $("#fixes").replaceChildren(...(shownFixes.length ? shownFixes.map((each) => {
+    const item = make("li"), words = make("div"), test = each.kind === "test";
+    words.append(linkTo(each.site, test ? each.title : FAULTS[each.kind]), make("p", test ? each.why : `${each.why}.`, "soft"), make("small", `${labelOf(by.get(each.site))}${each.level === "look" ? ", worth a look" : ""}`));
+    item.append(test ? icon(each.level === "look" ? "unsure" : "failed") : bug(each.kind), words);
+    return item;
+  }) : [make("li", tested.length ? "Nothing right now. Problems from your latest tests show up here." : "Problems from your tests will show up here.", "soft")]));
+
+  const had = new Set(caught.map((kind) => (kind === "search" ? "loads" : kind)));
+  $("#jar-count").textContent = `${had.size} of ${Object.keys(BUGS).length} caught`;
+  $("#jar").replaceChildren(...Object.entries(BUGS).map(([kind, name]) => {
+    const item = make("li", "", had.has(kind) ? "" : "missing");
+    item.append(bug(kind), make("span", name));
+    if (!had.has(kind)) item.lastChild.append(make("span", ", not caught yet", "unseen"));
+    item.title = FAULTS[kind];
+    return item;
+  }));
+
+  const lines = own.filter((each) => by.has(each.site)).flatMap((each) => each.own.split("\n").map((line) => [line, by.get(each.site)]));
+  $("#own").replaceChildren(...(lines.length ? lines.slice(0, 6).map(([line, site]) => { const item = make("li"); item.append(linkTo(site.id, line), make("small", labelOf(site))); return item; })
+    : [make("li", "Write a test in your own words, such as “Reply to a recipe and see the reply appear”. You can add one each time Argus asks what to test, and it is saved here.", "soft")]));
+  $("#news").replaceChildren(...NEWS.map(([day, title, text]) => { const item = make("li"); item.append(make("h3", title), make("p", text, "soft"), make("small", day)); return item; }));
 }
 
+/** The peacock watches the pointer, like the eyes on the website. */
+addEventListener("pointermove", ({ clientX, clientY }) => {
+  if ($("#home").hidden) return;
+  all("#cover .peacock i").forEach((pupil) => {
+    const box = pupil.getBoundingClientRect(), dx = clientX - box.x, dy = clientY - box.y, far = Math.hypot(dx, dy) || 1, reach = Math.min(1, far / 160);
+    pupil.style.setProperty("--x", ((dx / far) * reach).toFixed(2));
+    pupil.style.setProperty("--y", ((dy / far) * reach).toFixed(2));
+  });
+}, { passive: true });
+
+/** A small form in a window. Saving closes it, and a problem is shown inside. */
+function formIn(box, save) {
+  const trouble = $(".trouble", box), button = $("[type=submit]", box);
+  $("[data-no]", box).addEventListener("click", () => box.close());
+  $("form", box).addEventListener("submit", async (event) => {
+    event.preventDefault();
+    trouble.textContent = "";
+    button.disabled = true;
+    try { await save(); box.close("saved"); await show(); } catch (error) { trouble.textContent = error.message; }
+    button.disabled = false;
+  });
+}
+const dressing = $("#dress"), chosen = (name) => $(`[name=${name}]:checked`, dressing)?.value;
+function openDress() {
+  const { look } = mine;
+  $("#workspace-name").value = look?.name ?? "";
+  for (const [name, value] of [["figure", look?.figure ?? "cow"], ["colour", look?.colour ?? "green"]]) $(`[name=${name}][value=${value}]`, dressing).checked = true;
+  dressing.returnValue = "";
+  dressing.showModal();
+}
+$("#decorate").addEventListener("click", openDress);
+// The cover behind the window shows the choice at once, and goes back when it is not saved.
+dressing.addEventListener("input", () => dress({ name: $("#workspace-name").value.trim(), figure: chosen("figure"), colour: chosen("colour") }, mine.login));
+dressing.addEventListener("close", () => { if (dressing.returnValue !== "saved") dress(mine.look, mine.login); });
+formIn(dressing, () => ask("PATCH", "me", { name: $("#workspace-name").value, figure: chosen("figure"), colour: chosen("colour") }));
+formIn($("#name-it"), () => ask("PATCH", `sites/${menuSite.id}`, { name: $("#new-name").value }));
+$("[data-rename]").addEventListener("click", () => { $("#new-name").value = menuSite.name ?? ""; $("#name-it .trouble").textContent = ""; $("#name-it").showModal(); });
+
 // ---- Menus and questions
-let menuSite = null;
 function menu(box, button, about = null) {
   menuSite = about ?? shown;
   if (box.id === "site-menu") {
@@ -160,7 +275,7 @@ function sure(title, text, yes, act) {
 $("#forget").addEventListener("click", () => sure("Delete your account?", "Your account, websites and results will be gone for good.", "Delete account", async () => { await ask("DELETE", "me"); knock("Your account is deleted."); }));
 $("[data-remove]").addEventListener("click", () => {
   const { id, address } = menuSite;
-  sure(`Delete ${nameOf(address)}?`, "The website and its results will be gone from your workspace for good. The website itself is not touched.", "Delete website", async () => {
+  sure(`Delete ${labelOf(menuSite)}?`, "The website and its results will be gone from your workspace for good. The website itself is not touched.", "Delete website", async () => {
     await ask("DELETE", `sites/${id}`);
     if (location.hash === "#home" || !location.hash) await show(); else location.hash = "home";
   });
@@ -188,15 +303,19 @@ form.addEventListener("submit", async (event) => {
 });
 
 // ---- One website
-let shown = {}, result = null;
+let result = null;
 const again = $("#again"), map = makeMap($("#map"), (page) => result?.openPage(page));
 async function site(id, current) {
   $("#site-trouble").textContent = $("#step").textContent = "";
   $("#result").hidden = true;
+  // Until the website is here, its buttons would act on the one before.
+  $(".tools").inert = true;
   const found = await (await ask("GET", `sites/${id}`)).json();
   if (!current()) return;
   shown = found;
-  $("#site-name").textContent = nameOf(found.address);
+  $(".tools").inert = false;
+  $("#site-name").textContent = labelOf(found);
+  $("#site-name").title = nameOf(found.address);
   $("#site-name").focus({ preventScroll: true });
   past(found.runs, found.runs[0]?.id);
   // Once a test got in, the box has done its work.
@@ -228,6 +347,7 @@ async function replay(id, current) {
 /** Hears a test as it happens, line by line. */
 async function listen(path, body, current, mine) {
   again.disabled = true;
+  document.body.dataset.testing = "";
   $("#site-trouble").textContent = "";
   $("#pass").hidden = true;
   const { id } = shown;
@@ -257,6 +377,7 @@ async function listen(path, body, current, mine) {
     }
   }
   again.disabled = false;
+  delete document.body.dataset.testing;
   ask("GET", "me").then((answer) => answer.json()).then(credit, () => {});
 }
 function run(current) {
@@ -312,12 +433,6 @@ all(".copy-it").forEach((button) => button.addEventListener("click", async () =>
   setTimeout(() => { button.textContent = "Copy"; }, 2000);
 }));
 
-const FAULTS = {
-  loads: "A page doesn't open", fits: "Too wide for the screen", covered: "A control is covered", keyboard: "The keyboard can't reach everything",
-  focus: "You can't see where the keyboard is", names: "Something has no name for screen readers", images: "Pictures are missing",
-  clipped: "Text is cut off", shift: "The page jumps while loading", speed: "The server is slow",
-  interaction: "A menu freezes the page", search: "The search leads to an error",
-};
 const tally = (items, of) => ({ passed: items.filter((i) => of(i) === "passed").length, failed: items.filter((i) => of(i) === "failed").length, unsure: items.filter((i) => !["passed", "failed"].includes(of(i))).length });
 const isOwn = (test) => test.id.startsWith("o"); // Written by the owner, so the title says it all
 const grouped = (items, by) => items.reduce((groups, item) => groups.set(by(item), [...(groups.get(by(item)) ?? []), item]), new Map());
@@ -360,9 +475,12 @@ function fresh(id, live) { // live is true while events still arrive
     const seen = checks.filter((c) => c.page === mine.path), box = document.createDocumentFragment();
     const used = [...tests.values()].filter((t) => t.pages.has(mine));
     if (used.length) box.append(`${plural(used.length, "test")} · ${plural(mine.presses ?? 0, "step")}`);
-    else if (seen.length) { const { failed, unsure, passed } = tally(seen, (c) => c.verdict); box.append(failed ? `${plural(failed, "fault")}` : unsure ? `${unsure} not certain` : `${passed} checks passed`); }
+    else if (seen.length) { const { failed, unsure, passed } = tally(seen, (c) => c.verdict); box.append(failed ? `${plural(failed, "fault")}` : unsure ? `${unsure} not certain` : `${plural(passed, "check")} passed`); }
     else box.append(mine.found ? "Found by a test" : mine.busy ? "Opening…" : "No checks");
     map.state(mine.node, box, mine.busy);
+    // The bug of each fault that was really found sits on the page it belongs to.
+    const kinds = [...new Set(seen.filter((c) => c.verdict === "failed").map((c) => c.kind))].slice(0, 3);
+    if (mine.node.bugs.children.length !== kinds.length) mine.node.bugs.replaceChildren(...kinds.map(bug));
     mine.node.button.classList.toggle("has-fault", seen.some((c) => c.verdict === "failed") || used.some((t) => t.verdict === "failed"));
   }
 
@@ -485,7 +603,7 @@ function fresh(id, live) { // live is true while events still arrive
       box.append(set);
     }
     const own = Object.assign(document.createElement("textarea"), { name: "own", rows: 2, placeholder: "Reply to a recipe and see the reply appear" });
-    own.value = [...tests.values()].filter((t) => t.id.startsWith("o")).map((t) => t.title).join("\n");
+    own.value = shown.own ?? "";
     box.append(field("Anything else to try?", own, "One test on each line, in your own words."));
     const answers = plan.questions.map((question) => { const input = Object.assign(document.createElement("input"), { type: "text", maxLength: 200 }); box.append(field(question, input)); return [question, input]; });
     const who = make("fieldset"), email = Object.assign(document.createElement("input"), { type: "text", autocomplete: "off", spellcheck: false }), password = Object.assign(document.createElement("input"), { type: "password", autocomplete: "off" });
@@ -519,6 +637,7 @@ function fresh(id, live) { // live is true while events still arrive
       if (problem.textContent) return;
       if (signed) body.account = { email: email.value, password: password.value };
       const mine = open;
+      shown.own = body.own.join("\n");
       begin();
       listen(`runs/${self.id}/tests`, body, () => mine === open, self);
     });

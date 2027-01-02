@@ -376,7 +376,85 @@ def test_uses_the_features_that_the_owner_chose(checker):
     status, saved = checker.call(person, "GET", f"runs/{run}")
     assert sum("verdict" in e for e in saved) == 9 and next(e["tried"] for e in saved if "tried" in e) == {"passed": 3, "failed": 1, "unsure": 5}
     site = checker.add(person, url)
-    assert checker.call(person, "GET", f"sites/{site}")[1][0]["runs"][0]["failed"] == 1
+    found = checker.call(person, "GET", f"sites/{site}")[1][0]
+    assert found["runs"][0]["failed"] == 1 and found["own"] == "Dance"
+    _, [home] = checker.call(person, "GET", "me")
+    assert {(f["title"], f["level"]) for f in home["found"] if f["kind"] == "test"} == {("Reply to it", "failed"), ("Doubt it", "look")}
+    assert home["steps"] == {"looked": 1, "used": 1, "again": 0} and home["own"] == [{"site": site, "own": "Dance"}]
+
+
+def test_a_workspace_is_made_ones_own(checker):
+    person, other, url = 910, 911, "http://broken.argus-check.com"
+    checker.test(url, person)
+    site = checker.add(person, url)
+    _, [home] = checker.call(person, "GET", "me")
+    assert set(home["caught"]) == {"fits", "names", "images", "keyboard", "loads"} and home["sites"][0]["face"] == 1 and "look" not in home
+    assert {f["kind"] for f in home["found"]} == set(home["caught"])
+    cookie = checker.sessions[person]
+    request = urllib.request.Request(f"{checker.url}/api/sites/{site}/face", headers={"Cookie": cookie})
+    with urllib.request.urlopen(request) as answer:
+        assert answer.headers["Content-Type"] == "image/webp" and answer.read()[8:12] == b"WEBP" and answer.headers["Cache-Control"].startswith("private")
+    for bad in ({"name": "x", "figure": "dog", "colour": "sky"}, {"name": "x", "figure": "cow", "colour": "red;}"}, None):
+        assert checker.call(person, "PATCH", "me", bad or {})[0] == 422
+    assert checker.call(person, "PATCH", "me", {"name": "  A  <b>lab</b> " + "x" * 99, "figure": "both", "colour": "sky"})[0] == 204
+    assert checker.call(person, "PATCH", f"sites/{site}", {"name": "Mine"})[0] == 204
+    _, [home] = checker.call(person, "GET", "me")
+    assert home["look"] == {"name": ("A <b>lab</b> " + "x" * 99)[:40], "figure": "both", "colour": "sky"} and home["sites"][0]["name"] == "Mine"
+    assert checker.call(other, "GET", f"sites/{site}/face")[0] == checker.call(other, "PATCH", f"sites/{site}", {"name": "Theirs"})[0] == 404
+    _, [theirs] = checker.call(other, "GET", "me")
+    assert theirs["found"] == theirs["caught"] == theirs["own"] == [] and "look" not in theirs
+    assert checker.call(person, "PATCH", f"sites/{site}", {"name": " "})[0] == 204 and checker.call(person, "GET", "me")[1][0]["sites"][0]["name"] is None
+    # Nothing stays behind when the website or the account goes.
+    assert checker.call(person, "DELETE", f"sites/{site}")[0] == 204
+    _, [home] = checker.call(person, "GET", "me")
+    assert home["found"] == home["sites"] == [] and len(home["caught"]) == 5
+    checker.call(person, "DELETE", "me")
+    checker.sign_in(person)
+    _, [home] = checker.call(person, "GET", "me")
+    assert home["caught"] == [] and "look" not in home
+
+
+def test_bugs_play_without_getting_in_the_way(checker):
+    me = {"login": "ada", "left": 6, "of": 10, "credit": {"left": 60, "you": 60, "ai": 80, "browser": 90}, "sites": [], "found": [], "caught": [], "own": [], "steps": {}}
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+
+        def visit(**options):
+            page = browser.new_page(**options)
+            page.route("**/api/**", lambda route: route.fulfill(json=me))
+            page.clock.install()
+            page.goto(f"{checker.url}/app#home")
+            expect(page.get_by_role("heading", name="ada's workspace")).to_be_visible()
+            return page
+
+        def wait(page):
+            page.clock.run_for(60_000)
+            return page.locator(".critter").count()
+        # None while people work, one on the jar when it is in view, and several during a test.
+        page = visit(viewport={"width": 1280, "height": 500})
+        assert wait(page) == 0
+        page.evaluate("document.querySelector('#jar').scrollIntoView({block: 'center', behavior: 'instant'})")
+        assert wait(page) == 1
+        page.evaluate("document.body.dataset.testing = ''")
+        assert wait(page) >= 3
+        bug = page.locator(".critter")
+        assert page.locator(".critters[aria-hidden=true]").count() == 1
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.evaluate("scrollTo({top: 0, behavior: 'instant'})")
+        # One that stands on a button lets the button work, and is squashed all the same.
+        page.evaluate("""() => {
+            const bug = document.querySelector(".critter"), box = document.querySelector("#decorate").getBoundingClientRect();
+            bug.getAnimations().forEach((move) => move.cancel());
+            document.querySelector(".critters").append(bug);
+            Object.assign(bug.style, {position: "fixed", left: box.x + "px", top: box.y + "px", bottom: "auto"});
+        }""")
+        bug.last.dispatch_event("click", page.evaluate("(() => { const b = document.querySelector('#decorate').getBoundingClientRect(); return {clientX: b.x + 20, clientY: b.y + 15, bubbles: true}; })()"))
+        expect(page.locator("#dress")).to_be_visible()
+        expect(page.locator(".critter.squashed")).to_have_count(1)
+        still = visit(reduced_motion="reduce")
+        still.evaluate("document.body.dataset.testing = ''")
+        assert wait(still) == 0
+        browser.close()
 
 
 def test_the_owner_pastes_the_key_into_the_box(checker):
@@ -409,6 +487,12 @@ def test_the_owner_pastes_the_key_into_the_box(checker):
         page.get_by_role("button", name="More for this website").click()
         page.get_by_role("menuitem", name="Forget Vercel secret").click()
         expect(page.get_by_text("The secret is forgotten.")).to_be_visible()
+        # While the next website is still loading, its buttons wait instead of acting on the one before.
+        slow = browser.new_page()
+        slow.route("**/api/**", lambda route: route.fulfill(json={"login": "ada", "left": 6, "of": 10, "credit": {"left": 60, "you": 60, "ai": 80, "browser": 90}, "sites": []}) if route.request.url.endswith("/me") else None)
+        slow.goto(f"{checker.url}/app#site/s")
+        expect(slow.locator("#login")).to_have_text("ada")
+        assert slow.locator(".tools").evaluate("(tools) => tools.inert")
         browser.close()
     assert [entry[:2] for entry in sent] == [("PUT", "sites/s/key"), ("POST", "sites/s/runs"), ("DELETE", "sites/s/key")]
 
@@ -505,7 +589,8 @@ def test_a_visitor_signs_up_tests_a_site_and_finds_it_again(checker):
         assert page.locator("input[name=url]:not([value])").count() == 0  # The landing page only leads to the workspace
         page.get_by_role("link", name="Get started free").first.click()
         page.get_by_role("link", name="Continue with GitHub").click()
-        expect(page.get_by_role("heading", name="No websites yet")).to_be_visible()
+        expect(page.get_by_role("heading", name="person904's workspace")).to_be_visible()
+        expect(page.get_by_text("0 of 5 done")).to_be_visible()
         page.get_by_role("link", name="New test").click()
         page.get_by_label("Website address").fill("http://club.argus-check.com")
         page.get_by_role("button", name="Test it").click()
@@ -552,14 +637,31 @@ def test_a_visitor_signs_up_tests_a_site_and_finds_it_again(checker):
         page.goto(f"{checker.url}/app#settings")
         expect(page.locator("#parts")).to_contain_text("8 of 10 left")
         page.goto(f"{checker.url}/app#home")
+        # The home page knows what happened, and the visitor makes it their own.
+        expect(page.locator("#fixes")).to_contain_text("Reply to it")
+        expect(page.locator(".face-of img")).to_have_js_property("naturalWidth", 768)
+        expect(page.get_by_text("3 of 5 done")).to_be_visible()
+        page.locator("#path").get_by_role("button", name="Make it yours").click()
+        page.locator("#workspace-name").fill("Lamp lab")
+        page.get_by_text("The peacock").click()
+        page.get_by_text("Plum").click()
+        page.get_by_role("button", name="Save").click()
+        expect(page.get_by_role("heading", name="Lamp lab")).to_be_visible()
+        page.reload()
+        expect(page.locator("#cover[data-figure=peacock][data-colour=plum]")).to_contain_text("Lamp lab")
         page.get_by_role("button", name="More for club.argus-check.com").click()
+        page.get_by_role("menuitem", name="Rename").click()
+        page.locator("#new-name").fill("The Club")
+        page.get_by_role("button", name="Save name").click()
+        expect(page.locator("#sites")).to_contain_text("The Club")
+        page.get_by_role("button", name="More for The Club").click()
         page.get_by_role("menuitem", name="Delete website").click()
         page.get_by_role("button", name="Cancel").click()
-        page.get_by_role("link", name="club.argus-check.com").first.click()
+        page.get_by_role("link", name="The Club").first.click()
         page.get_by_role("button", name="More for this website").click()
         page.get_by_role("menuitem", name="Delete website").click()
         page.get_by_role("button", name="Delete website").click()
-        expect(page.get_by_role("heading", name="No websites yet")).to_be_visible()
+        expect(page.get_by_text("None yet.")).to_be_visible()
         page.locator(".who").click()
         page.get_by_role("menuitem", name="Settings").click()
         expect(page.get_by_role("button", name="Delete account")).to_be_visible()

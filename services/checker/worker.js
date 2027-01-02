@@ -82,6 +82,9 @@ const random = () => crypto.randomUUID() + crypto.randomUUID();
 const today = () => new Date().toISOString().slice(0, 10);
 const cookie = (request, name) => request.headers.get("Cookie")?.match(new RegExp(`(?:^|; )${name}=([^;]+)`))?.[1];
 const PRIVATE = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+const FIGURES = ["cow", "peacock", "both"], COLOURS = ["green", "sky", "sun", "pink", "plum"];
+const tidy = (value, most) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most);
+const readJson = (body) => { try { return Object(JSON.parse(body)); } catch { throw new Refused("Send this as JSON."); } };
 const say = (status, problem) => Response.json({ problem }, { status, headers: PRIVATE });
 
 // How the features did, or how the pages look when no feature was tried
@@ -103,6 +106,7 @@ export class Eyes extends DurableObject {
       create table if not exists passes (site text primary key, pass text not null, by text not null);
       create table if not exists used (day text not null, account integer not null, tests integer not null, primary key (day, account));`);
     countThoughts(this.sql);
+    this.furnish();
     this.ai = ration(env.AI, this.sql);
   }
 
@@ -117,12 +121,15 @@ export class Eyes extends DurableObject {
       const account = await this.account(request);
       if (!account) return say(401, "Sign in first.");
       if (route === "GET me") return Response.json({ ...this.home(account), credit: await this.credit(account) }, { headers: PRIVATE });
+      if (route === "PATCH me") return this.decorate(account, (await request.text()).slice(0, 2000));
       if (route === "DELETE me") return this.forget(account);
       if (route === "DELETE session") return await this.signOut(request);
       if (route === "POST sites") return await this.addSite(account, request);
       const [site] = id ? this.sql("select id, address from sites where id = ? and account = ?", id, account.id) : [];
       if (what === "sites" && !site) return say(404, "That website isn't in your workspace.");
-      if (route === "GET sites/:id") return Response.json({ ...site, pass: this.door(site.id), runs: this.sql(`select id, at, ${COUNTS} from runs left join tried on run = id where site = ? order by at desc`, site.id) }, { headers: PRIVATE });
+      if (route === "GET sites/:id") return Response.json({ ...site, ...this.sql("select name, own from extras where site = ?", site.id)[0], pass: this.door(site.id), runs: this.sql(`select id, at, ${COUNTS} from runs left join tried on run = id where site = ? order by at desc`, site.id) }, { headers: PRIVATE });
+      if (route === "GET sites/:id/face") return this.face(site);
+      if (route === "PATCH sites/:id") return this.rename(site, (await request.text()).slice(0, 2000));
       if (route === "PUT sites/:id/key") return this.keepKey(site, (await request.text()).slice(0, 2000));
       if (route === "DELETE sites/:id/key") return this.dropKey(site);
       if (route === "DELETE sites/:id") return this.removeSite(site);
@@ -185,7 +192,7 @@ export class Eyes extends DurableObject {
   /** Today's count stays until midnight, or deleting an account would reset it. */
   forget({ id }) {
     for (const site of this.sql("select id from sites where account = ?", id)) this.removeSite(site);
-    this.sql("delete from sessions where account = ?", id);
+    for (const table of ["sessions", "looks", "caught"]) this.sql(`delete from ${table} where account = ?`, id);
     this.sql("delete from accounts where id = ?", id);
     return new Response(null, { status: 204, headers: PRIVATE });
   }
@@ -205,8 +212,73 @@ export class Eyes extends DurableObject {
     return { ...shown, left: Math.min(...Object.values(shown)) };
   }
 
+  /** What the home page shows beside the results: names, pictures, things to fix and the bugs of each account. */
+  furnish() {
+    const known = this.sql("select 1 from sqlite_master where name = 'extras'").length;
+    this.sql(`create table if not exists looks (account integer primary key, name text not null, figure text not null, colour text not null);
+      create table if not exists extras (site text primary key, name text, face text, own text);
+      create table if not exists found (site text not null, kind text not null, title text not null, why text not null, level text not null);
+      create table if not exists caught (account integer not null, kind text not null, primary key (account, kind));`);
+    if (known) return;
+    // Results from before this was kept
+    for (const { id } of this.sql("select id from sites")) {
+      const [run] = this.sql("select runs.events, tried.events tried from runs left join tried on run = id where site = ? order by at desc limit 1", id);
+      // An old result that cannot be read must not keep the whole workspace shut.
+      try {
+        if (run) this.remember(id, run.events.split("\n"));
+        if (run?.tried) this.remember(id, run.tried.split("\n"), true);
+      } catch (error) { console.error(`An old result was skipped: ${error.message}`); }
+    }
+  }
+
+  /** Keeps the short facts of a result, so the home page never has to read whole results. */
+  remember(site, lines, tried = false) {
+    const all = (start) => lines.filter((line) => line.startsWith(`{"${start}"`)).map((line) => JSON.parse(line));
+    const keep = (...fact) => this.sql("insert into found values (?, ?, ?, ?, ?)", site, ...fact);
+    this.sql("insert or ignore into extras (site) values (?)", site);
+    this.sql(`delete from found where site = ? and kind ${tried ? "=" : "<>"} 'test'`, site);
+    if (tried) {
+      const titles = new Map(all("tests").flatMap(({ tests }) => tests).map((test) => [test.id, test.title]));
+      for (const { verdict: { id, verdict, saw, look } } of all("verdict")) if (verdict === "failed" || look) keep("test", titles.get(id) ?? "", String(saw ?? ""), look ? "look" : "failed");
+      return;
+    }
+    // The same fault on a desktop and a phone is one thing to fix.
+    const wrong = all("result").map(({ result }) => result).filter((result) => result.ok === false);
+    for (const [, { kind, why, page }] of new Map(wrong.map((result) => [`${result.kind} ${["fits", "shift"].includes(result.kind) ? result.page : result.why}`, result]))) {
+      keep(kind, page, why, "failed");
+      this.sql("insert or ignore into caught select account, ? from sites where id = ?", kind, site);
+    }
+    const [first] = all("open"), face = all("picture").find(({ page, view }) => view === "desktop" && page === (first?.open ?? page));
+    if (face) this.sql("update extras set face = ? where site = ?", face.picture, site);
+  }
+
+  face({ id }) {
+    const [found] = this.sql("select face from extras where site = ? and face is not null", id);
+    if (!found) return say(404, "There is no picture yet.");
+    return new Response(Uint8Array.from(atob(found.face), (letter) => letter.charCodeAt(0)), { headers: { ...PRIVATE, "Cache-Control": "private, max-age=86400", "Content-Type": "image/webp" } });
+  }
+
+  /** The owner's own name and cover for the workspace. */
+  decorate({ id }, body) {
+    const { name, figure, colour } = readJson(body);
+    if (!FIGURES.includes(figure) || !COLOURS.includes(colour)) throw new Refused("Pick one of the covers.");
+    this.sql("insert or replace into looks values (?, ?, ?, ?)", id, tidy(name, 40), figure, colour);
+    return new Response(null, { status: 204, headers: PRIVATE });
+  }
+
+  rename({ id }, body) {
+    this.sql("insert into extras (site, name) values (?, ?) on conflict (site) do update set name = excluded.name", id, tidy(readJson(body).name, 60) || null);
+    return new Response(null, { status: 204, headers: PRIVATE });
+  }
+
   home({ id, login }) {
-    return { login, left: TESTS_A_DAY - this.used(id), of: TESTS_A_DAY, sites: this.sql(`select sites.id, address, at, ${COUNTS} from sites
+    const mine = "site in (select id from sites where account = ?)";
+    return { login, left: TESTS_A_DAY - this.used(id), of: TESTS_A_DAY, look: this.sql("select name, figure, colour from looks where account = ?", id)[0],
+      found: this.sql(`select site, kind, title, why, level from found where ${mine} order by level, rowid desc limit 30`, id),
+      caught: this.sql("select kind from caught where account = ?", id).map(({ kind }) => kind),
+      own: this.sql(`select site, own from extras where own <> '' and ${mine}`, id),
+      steps: this.sql(`select count(*) > 0 looked, count(tried.run) > 0 used, count(*) > count(distinct site) again from runs left join tried on run = id where ${mine}`, id)[0],
+      sites: this.sql(`select sites.id, address, extras.name, face is not null face, at, ${COUNTS} from sites left join extras on extras.site = sites.id
       left join runs on runs.id = (select id from runs where site = sites.id order by at desc limit 1) left join tried on run = runs.id
       where account = ? order by at is null desc, at desc`, id) };
   }
@@ -229,7 +301,7 @@ export class Eyes extends DurableObject {
     this.sql("delete from tried where run in (select id from runs where site = ?)", id);
     this.sql("delete from runs where site = ?", id);
     this.sql("delete from passes where site = ?", id);
-    this.sql("delete from keys where site = ?", id);
+    for (const table of ["keys", "extras", "found"]) this.sql(`delete from ${table} where site = ?`, id);
     this.sql("delete from sites where id = ?", id);
     return new Response(null, { status: 204, headers: PRIVATE });
   }
@@ -268,6 +340,7 @@ export class Eyes extends DurableObject {
       this.sql("insert into runs select ?, id, ?, ?, ?, ?, ? from sites where id = ?", id, Date.now(), passed, failed, unsure, lines.join(""), site.id);
       this.sql("delete from runs where site = ? and id not in (select id from runs where site = ? order by at desc limit ?)", site.id, site.id, KEPT_RUNS);
       this.sql("delete from tried where run not in (select id from runs)");
+      if (this.sql("select 1 from sites where id = ?", site.id).length) this.remember(site.id, lines);
       tell({ saved: id });
     });
   }
@@ -277,7 +350,9 @@ export class Eyes extends DurableObject {
     const line = run.events.split("\n").find((each) => each.startsWith('{"plan"'));
     if (!line) throw new Refused("There is no plan for this test. Test the website again first.");
     const { plan } = JSON.parse(line), choice = readChoice(body, plan), home = new URL(run.address);
+    const own = choice.tests.filter((test) => test.id.startsWith("o")).map((test) => test.goal).join("\n");
     return this.stream(account, { id: run.site }, async (tell, lines, pass) => {
+      this.sql("insert into extras (site, own) values (?, ?) on conflict (site) do update set own = excluded.own", run.site, own);
       tell({ tests: choice.tests });
       tell({ step: "Opening a browser" });
       await mustBePublic(home);
@@ -287,6 +362,7 @@ export class Eyes extends DurableObject {
         // The account is used from here and never stored.
         const { passed, failed, unsure } = await useFeatures(browser, { ai: this.ai, home, allowed, ...choice });
         this.sql("insert or replace into tried select id, ?, ?, ?, ? from runs where id = ?", passed, failed, unsure, lines.join(""), run.id);
+        if (this.sql("select 1 from sites where id = ?", run.site).length) this.remember(run.site, lines, true);
       } finally { browser.close(); }
       tell({ saved: run.id });
     });

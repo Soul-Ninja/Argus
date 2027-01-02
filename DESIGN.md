@@ -28,7 +28,7 @@ The word ARGUS is the giant from the myth. Its letters are black ink with a fine
 ## Rules
 
 - **Ink on paper.** Drawings are black and white with lines that swell and thin. Shade with dots, not grey.
-- **Colour belongs to the bugs and the peacock.** Each of the eleven page checks has its own bug, and the drawing shows the fault: the caterpillar is too wide, the worm is cut off, the one in the ice is a frozen menu. Use a bug only for its own check. In the dashboard one may also stand for a demo store with a similar fault.
+- **Colour belongs to the bugs and the peacock.** Each of the eleven page checks has its own bug, and the drawing shows the fault: the caterpillar is too wide, the worm is cut off, the one in the ice is a frozen menu. Use a bug only for its own check. In the dashboard one may also stand for a demo store with a similar fault. While a test runs, bugs also walk along the edges of boxes or fly across, and at other times one walks along the bug jar now and then. They appear nowhere else, because they would annoy people who are working. Those only play. They can be squashed, which nothing mentions, they never block a control, and they stay away with reduced motion. A bug that sits on a page in the map is a fault that was found there.
 - **In results, colour means an outcome.** Coral failed, jade passed, yellow is unsure. A word or shape always says the same.
 - **Eyes mean checks.** One open eye or feather is one finished check, and a shut eye has not run yet. Do not use rows of eyes as decoration.
 - **Light ground.** Website sections run from one pale tint into the next. The dashboard and report also have a dark version.
@@ -47,7 +47,7 @@ Motion shows what Argus does: eyes follow a bug, a check scans a page, a second 
 
 ## The workspace
 
-The workspace is a quiet tool. It uses Gabarito at fixed sizes, hairline borders and white panels on a dotted ground. Colour there means a result, except yellow for starting a test and blue for a test that is running. The map is the centre: pages hang from the page that led to them, every second column sits lower so lines pass between pages, a dot marks each press, and a finished test leaves its route in the colour of its result. Actions on a website are in its three-dot menu, the account is in Settings, and deleting always asks once more.
+The workspace is a quiet tool. It uses Gabarito at fixed sizes, hairline borders and white panels on a dotted ground. Colour there means a result, except yellow for starting a test and blue for a test that is running. The map is the centre: pages hang from the page that led to them, every second column sits lower so lines pass between pages, a dot marks each press, and a finished test leaves its route in the colour of its result. The home page is where the drawings live. Its cover has the cow, the peacock or both on a colour the owner picks, with the workspace name in Gasoek One, and the peacock's eyes follow the pointer. Steps are eyes that open when something is really done. The bug jar shows the eleven bugs, in colour once Argus has found that fault on one of the owner's websites and as a grey shape before. Actions on a website are in its three-dot menu, the account is in Settings, and deleting always asks once more.
 
 ## Where it lives
 

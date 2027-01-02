@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="app.css">
 <script src="map.js" defer></script>
+<script src="critters.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -27,6 +28,7 @@
 <symbol id="i-page" viewBox="0 0 24 24"><path d="M7 3.500h7l4 4v13H7zM14 3.500v4h4M10 12h5M10 16h5"/></symbol>
 <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></symbol>
 <symbol id="i-leave" viewBox="0 0 24 24"><path d="M14 4H5v16h9M10 12h10M16.500 8.500L20 12l-3.500 3.500"/></symbol>
+<symbol id="i-pen" viewBox="0 0 24 24"><path d="M5 19l1-4L16 5l3 3L9 18zM14 7l3 3"/></symbol>
 <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.500 6l-6 6 6 6"/></symbol>
 </defs></svg>
 
@@ -54,8 +56,21 @@
 
 <main class="room" id="room" tabindex="-1">
 <div class="view" id="home" hidden>
-<header class="top"><div><h1>Websites</h1><p class="soft" id="left"></p></div><a class="button small" href="#new">Test a website</a></header>
-<div id="sites"></div>
+<p class="trouble" id="home-trouble" role="alert"></p>
+<div class="cover" id="cover">
+<div class="cover-words"><h1 id="cover-name"></h1><p id="cover-news"></p><p class="actions"><a class="button small" href="#new">Test a website</a><button type="button" class="button small plain" id="decorate">Make it yours</button></p></div>
+<div class="cast" aria-hidden="true"><div class="peacock"><img src="art/peacock.svg" width="180" height="300" alt=""><i></i><i></i></div><img class="cow" src="art/cow.svg" width="372" height="280" alt=""></div>
+</div>
+<section id="start" aria-labelledby="start-title"><div class="row"><h2 id="start-title">Get started</h2><span class="soft" id="start-count"></span></div><ol class="path" id="path"></ol></section>
+<section aria-labelledby="sites-title"><div class="row"><h2 id="sites-title">Your websites</h2><span class="soft" id="left"></span></div><div id="sites"></div></section>
+<div class="pair">
+<section aria-labelledby="fix-title"><h2 id="fix-title">Things to fix</h2><ul class="fixes" id="fixes"></ul></section>
+<section aria-labelledby="jar-title"><div class="row"><h2 id="jar-title">Your bug jar</h2><span class="soft" id="jar-count"></span></div><ul class="jar" id="jar"></ul></section>
+</div>
+<div class="pair">
+<section aria-labelledby="own-title"><h2 id="own-title">Your own tests</h2><ul class="own" id="own"></ul></section>
+<section aria-labelledby="news-title"><h2 id="news-title">What's new in Argus</h2><ul class="news" id="news"></ul></section>
+</div>
 </div>
 
 <div class="view" id="new" hidden>
@@ -110,7 +125,12 @@
 </div>
 
 <div class="menu" id="me-menu" popover role="menu"><a role="menuitem" href="#settings"><svg aria-hidden="true"><use href="#i-gear"/></svg>Settings</a><button type="button" role="menuitem" data-leave><svg aria-hidden="true"><use href="#i-leave"/></svg>Sign out</button></div>
-<div class="menu" id="site-menu" popover role="menu"><a role="menuitem" data-open target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#i-out"/></svg>Open website</a><button type="button" role="menuitem" data-print><svg aria-hidden="true"><use href="#i-page"/></svg>Save report as PDF</button><button type="button" role="menuitem" data-forget-key><svg aria-hidden="true"><use href="#i-leave"/></svg>Forget Vercel secret</button><hr><button type="button" role="menuitem" class="bad" data-remove><svg aria-hidden="true"><use href="#i-bin"/></svg>Delete website</button></div>
+<div class="menu" id="site-menu" popover role="menu"><a role="menuitem" data-open target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#i-out"/></svg>Open website</a><button type="button" role="menuitem" data-rename><svg aria-hidden="true"><use href="#i-pen"/></svg>Rename</button><button type="button" role="menuitem" data-print><svg aria-hidden="true"><use href="#i-page"/></svg>Save report as PDF</button><button type="button" role="menuitem" data-forget-key><svg aria-hidden="true"><use href="#i-leave"/></svg>Forget Vercel secret</button><hr><button type="button" role="menuitem" class="bad" data-remove><svg aria-hidden="true"><use href="#i-bin"/></svg>Delete website</button></div>
+<dialog id="name-it" aria-labelledby="name-title"><form novalidate><h2 id="name-title">Rename website</h2><label class="ask"><span>Name</span><input type="text" id="new-name" maxlength="60" autocomplete="off"><small>Leave it empty to show the address.</small></label><p class="trouble" role="alert"></p><div class="actions"><button type="button" class="button small plain" data-no>Cancel</button><button type="submit" class="button small">Save name</button></div></form></dialog>
+<dialog id="dress" aria-labelledby="dress-title"><form novalidate><h2 id="dress-title">Make this workspace yours</h2><label class="ask"><span>Name</span><input type="text" id="workspace-name" maxlength="40" autocomplete="off" placeholder="My workspace"></label>
+<fieldset><legend>Who keeps watch?</legend><div class="choices"><label><input type="radio" name="figure" value="cow"><span><img src="art/cow.svg" alt=""></span>The cow</label><label><input type="radio" name="figure" value="peacock"><span><img src="art/peacock.svg" alt=""></span>The peacock</label><label><input type="radio" name="figure" value="both"><span><img src="art/peacock.svg" alt=""><img src="art/cow.svg" alt=""></span>Both</label></div></fieldset>
+<fieldset><legend>Colour</legend><div class="choices swatches"><label><input type="radio" name="colour" value="green"><span data-colour="green"></span>Green</label><label><input type="radio" name="colour" value="sky"><span data-colour="sky"></span>Sky</label><label><input type="radio" name="colour" value="sun"><span data-colour="sun"></span>Sun</label><label><input type="radio" name="colour" value="pink"><span data-colour="pink"></span>Pink</label><label><input type="radio" name="colour" value="plum"><span data-colour="plum"></span>Plum</label></div></fieldset>
+<p class="trouble" role="alert"></p><div class="actions"><button type="button" class="button small plain" data-no>Cancel</button><button type="submit" class="button small">Save</button></div></form></dialog>
 <dialog id="sure" aria-labelledby="sure-title"><h2 id="sure-title"></h2><p id="sure-text"></p><p class="trouble" role="alert"></p><div class="actions"><button type="button" class="button small plain" data-no autofocus>Cancel</button><button type="button" class="button small danger" data-yes></button></div></dialog>
 </body>
 </html>
